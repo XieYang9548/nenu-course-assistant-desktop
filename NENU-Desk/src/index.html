@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>NENU 选课助手</title>
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="login.css">
+<link rel="stylesheet" href="schedule.css">
+</head>
+<body>
+<dialog id="terms" aria-labelledby="termsTitle">
+  <div class="noticeHeading"><div class="noticeMark"><i data-icon="shield"></i></div>
+    <div><div class="eyebrow">NENU &nbsp; / &nbsp; COURSE PLANNER</div><h1 id="termsTitle">使用须知与免责声明</h1></div>
+  </div>
+  <div class="noticeCopy">
+    <h3>遵守学校选课规定</h3>
+    <p>本工具由个人开发，非学校官方软件。请仅使用本人账号，在学校允许的时间和范围内操作。禁止恶意抢课、囤课、代抢牟利、绕过限制或干扰教务系统。学校不允许使用脚本时，请勿连接教务系统。</p>
+    <h3>使用责任与风险</h3>
+    <p>因使用者恶意抢课或违规使用脚本产生的后果，由使用者自行承担。作者在法律允许的范围内不承担由此造成的损失。本声明不排除依法不能免除的责任。</p>
+    <h3>换课可能丢失原课</h3>
+    <p>本工具不保证选课成功。自动换课会先退原课，再申请新课，存在两门课都选不上的风险。请以学校教务系统的最终记录为准。</p>
+  </div>
+  <label class="check"><input id="readTerms" type="checkbox">我已阅读并同意以上声明，理解选课与换课风险。</label>
+  <div class="noticeFoot">同意声明不会开启自动换课，也不会提交任何申请。</div>
+  <div class="actions"><button class="outline" id="declineTerms">不同意并退出</button><button class="solid" id="acceptTerms" disabled>同意并继续</button></div>
+</dialog>
+<dialog id="signIn" aria-labelledby="signTitle">
+  <div class="signVisual">
+    <div class="brand" id="signBrand"></div>
+    <div class="signCopy">
+      <div class="eyebrow">NENU &nbsp; / &nbsp; COURSE PLANNER</div>
+      <h1>选课工作台</h1>
+      <p>查找课程，核对课表，管理待选教学班。</p>
+    </div>
+    <div id="signCampus"></div>
+  </div>
+  <div class="signPanel">
+    <div class="schoolTag"><i data-icon="shield"></i>东北师范大学</div>
+    <h2 id="signTitle">登录选课助手</h2>
+    <p>使用学校统一身份认证登录。验证通过后，将自动进入选课工作台。</p>
+    <div class="rememberRow">
+      <label class="check"><input type="checkbox" id="remember">在本机记住账号</label>
+      <button id="forget" class="text" hidden>忘记账号</button>
+    </div>
+    <div id="accountBox" hidden>
+      <input type="text" id="account" autocomplete="off" maxlength="80" placeholder="统一认证账号（可选，自动填入）" aria-label="统一认证账号">
+      <div>仅限私人设备。登录状态可能保留，是否保存密码由浏览器另行询问。</div>
+    </div>
+    <div id="authNotice" role="status" hidden></div>
+    <button id="sso" class="solid wide"><i data-icon="link"></i>统一身份认证登录</button>
+    <button id="offline" class="outline wide">体验离线演示</button>
+    <div class="privacy">密码和验证码仅在学校页面填写。<br>取消勾选可使用临时登录窗口。</div>
+  </div>
+</dialog>
+<header><div class="wrap bar">
+  <strong class="brand"><svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#5055ed"/><path fill="#fff" d="M6 10l12 4v17L6 26zm28 0-12 4v17l12-5z"/><path fill="#b4bbff" d="M18 14l4 0v17h-4z"/><path d="M27 6v13l3-2 3 1V5z" fill="#93f2cb"/></svg>NENU 选课助手</strong>
+  <nav><button data-tab="search" class="on"><i data-icon="grid"></i>课程查询</button><button data-tab="mine"><i data-icon="calendar"></i>课表与预选</button><button data-tab="history"><i data-icon="clock"></i>操作记录</button></nav>
+  <span class="mode" id="mode">离线演示</span><button class="outline" id="connect"><i data-icon="link"></i>连接教务</button>
+</div></header>
+<main class="wrap">
+  <div class="hero">
+    <svg class="campus" viewBox="0 0 620 140" fill="none" aria-hidden="true">
+      <defs>
+        <g id="window"><path fill="#b6c4ff" d="M0 0h6v12H0zM11 0h6v12h-6zM22 0h6v12h-6zM33 0h6v12h-6z"/></g>
+        <g id="wing" stroke="#8596ed" stroke-width="1.25">
+          <path fill="#e9efff" d="M0 75h153v61H0z"/><path fill="#d6dfff" d="M-4 74l10-5h142l9 5v3H-4z"/>
+          <g stroke="none"><use href="#window" x="8" y="83"/><use href="#window" x="56" y="83"/><use href="#window" x="104" y="83"/><use href="#window" x="8" y="103"/><use href="#window" x="56" y="103"/><use href="#window" x="104" y="103"/></g>
+          <path d="M0 99h150m-150 21h150m-150 5h140m-88-47v56m48-56v56"/>
+        </g>
+        <g id="tree"><path d="M0 0v-15c-24-2-11-42 0-48 11 6 24 46 0 48" fill="#c0ceff"/><path d="M0 0v-43m0 17-8-9m8 5 6-7" stroke="#899aee" stroke-width="1.5"/></g>
+      </defs>
+      <path fill="#dbe3ff" d="M0 140q85-66 149-42Q260 8 418 53q110-39 202 35v52Z"/>
+      <path d="M2 91C46 29 99 123 134 66S24 78 198 32" stroke="#8a91ef" stroke-dasharray="5 5" stroke-width="1.6"/>
+      <path fill="#626aee" d="M188 26l67-13-35 42-7-19Z"/><path fill="#abbafa" d="M213 36l42-23-46 27-5 13z"/><path fill="#474bc9" d="M204 53l9-17 4 9z"/>
+      <circle cx="439" cy="52" r="34" fill="#ffdfa9"/>
+      <path d="M243 57q5-5 10 0 5-7 11-6m257-11q5-4 11 0 5-8 12-6" stroke="#8794e2" stroke-width="1.6"/>
+      <use href="#tree" transform="translate(169 136) scale(1.23)"/><use href="#tree" x="566" y="136"/>
+      <use href="#wing" x="180"/><use href="#wing" x="393"/>
+      <g stroke="#7183dc" stroke-width="1.5" stroke-linejoin="round">
+        <path d="M359 39V7l24 6-24 5" fill="#8284ec"/>
+        <path fill="#f6f8ff" d="M297 60h125v75H297z"/>
+        <path fill="#d0daff" d="M286 60l73-28 74 28v5H286z"/><path d="M301 58l58-22 59 22z" fill="#edf2ff"/>
+        <circle cx="359" cy="49" r="6" fill="#fff"/><path d="M359 45v4l3 2"/>
+        <path fill="#b6c2ff" d="M309 73h101v53H309z"/>
+        <path d="M310 91h100m-100 14h100m-101 8h101"/>
+        <path d="M304 69h9v57h-9zm20 0h9v57h-9zm20 0h9v57h-9zm21 0h9v57h-9zm20 0h9v57h-9zm20 0h9v57h-9z" fill="#f8fbff"/>
+        <path d="M291 65h136v5H291zm8 61h121v5H299zm-5 5h131v5H294z" fill="#e5ebff"/>
+      </g>
+      <use href="#tree" x="200" y="136"/><use href="#tree" x="486" y="136"/><use href="#tree" transform="translate(525 136) scale(1.3)"/>
+      <path d="M0 140h620v-19q-33-22-65 1-41-13-53 2-19-18-43 0-18-7-30 12H289q-16-22-36-12-35-25-73-6-38-14-55 5-39-12-59 9z" fill="#b7c5fa"/>
+    </svg>
+    <div class="eyebrow">NENU &nbsp; / &nbsp; COURSE PLANNER</div>
+    <h1 id="title">选课工作台</h1><p id="intro">当前使用模拟课程，可体验完整选课流程，不会影响真实课表。</p>
+  </div>
+  <div class="layout">
+    <div class="primary">
+      <section id="search">
+        <form id="filters">
+          <div class="tools">
+            <label class="input"><i data-icon="search"></i><input type="search" id="keyword" placeholder="搜索课程名称或编号" maxlength="80" aria-label="搜索课程名称或编号"></label>
+            <select id="day" aria-label="上课日期"><option value="">全部星期</option></select>
+            <label class="check"><input type="checkbox" id="free">仅看有余量</label>
+            <button class="solid" id="find">查询</button>
+          </div>
+          <div class="tools second"><div id="pools"></div><span id="total"></span></div>
+        </form>
+        <div class="row labels"><span>课程信息</span><span>开课单位</span><span>学分</span><span>教学班</span></div>
+        <div id="results"></div><div id="pager"></div>
+      </section>
+      <section id="mine" hidden>
+        <div class="sectionhead scheduleHead">
+          <h2><i data-icon="calendar"></i>课表与预选</h2>
+          <span id="credits"></span>
+          <div class="viewSwitch"><button id="gridView" class="on">周课表</button><button id="listView">列表</button></div>
+          <select id="week" aria-label="教学周"><option value="0">全部周次</option></select>
+          <button class="outline" id="refresh"><i data-icon="refresh"></i>刷新</button>
+        </div>
+        <div class="sync"><span id="syncState" role="status"></span><span id="syncMode"></span></div>
+        <div class="legend"><span class="legendLive">已选上</span><span class="legendPool">预选中</span><span id="conflictCount"></span><label class="check"><input type="checkbox" id="showPool" checked>显示预选</label></div>
+        <div id="schedule"></div>
+      </section>
+      <section id="history" hidden><div class="sectionhead"><h2><i data-icon="clock"></i>操作记录</h2><span>仅保留本次会话的最近 200 条</span></div><div id="logs"></div></section>
+    </div>
+    <aside><section class="queue">
+      <div class="sectionhead"><h2><i data-icon="list"></i>预选池 <b id="amount"></b></h2><button class="text" id="clear">清空</button></div>
+      <div id="armed" role="status" hidden></div>
+      <div id="items"></div>
+      <div class="options">
+        <div class="settings"><strong>抢课模式</strong><div id="rounds"></div></div>
+        <label class="settings speed"><strong>每秒尝试次数</strong><span><input id="rate" type="number" min="0.1" max="5" step="0.1" value="1" required aria-label="每秒尝试次数" title="全池合计 0.1–5 次/秒"> 次 / 秒</span></label>
+        <small id="roundHint"></small>
+        <div id="poolProgress" hidden></div>
+        <div id="metrics" hidden></div>
+        <div id="status" role="status" hidden></div>
+        <div class="consentRow"><button id="prepareSwap">预先同意自动换课</button><button id="revokeSwap" hidden>撤销</button></div>
+        <button class="solid wide" id="start"></button>
+      </div>
+    </section>
+    <div class="protect"><i data-icon="shield"></i><div><strong>优先级与换课</strong><p>在课表里设置高低优先级，提前同意后，目标课有余量时自动换课。未授权或同级时保留原课。</p><button id="openPlan">查看课表与预选 →</button></div></div>
+    </aside>
+  </div>
+</main>
+<dialog id="modal"><div id="message"></div><div class="actions"><button class="outline" id="back">取消</button><button class="solid" id="yes">确认</button></div></dialog>
+<dialog id="courseDetails"><div id="courseBody"></div><form method="dialog" class="actions"><button class="solid">关闭</button></form></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="timetable.js"></script>
+<script src="priority.js"></script>
+<script src="core.js"></script>
+<script src="demo.js"></script>
+<script src="desk.js"></script>
+<script src="schedule.js"></script>
+<script src="login.js"></script>
+</body></html>

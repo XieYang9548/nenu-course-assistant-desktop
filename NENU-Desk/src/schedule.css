@@ -1,0 +1,90 @@
+.speed{margin-top:12px}
+.queued button.release{width:auto;font-size:12px;color:#5055e8;padding:4px 7px;background:#f0f1ff;border-radius:6px}
+.speed span{color:var(--muted);font-size:12px}
+#rate{width:78px;border:1px solid #dce1ed;border-radius:7px;padding:6px 7px;color:var(--ink);font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+#rate:invalid{border-color:#db874a}
+#rounds button{padding:4px 8px}
+#items .chip{margin-top:6px}
+#items .queued{padding:13px 0}
+.tries{font-size:11px;color:#65718b;margin-left:7px}
+.chip.won{color:#00745a;background:#e3f8ee}
+.chip.pending{color:#96500f;background:#fff1da}
+#poolProgress,#metrics{font-size:12px;font-weight:600;color:#535cbb;padding:7px 10px;background:#f3f4ff;line-height:1.5;font-variant-numeric:tabular-nums}
+#poolProgress{border-radius:8px 8px 0 0;padding-bottom:0}
+#metrics{border-radius:0 0 8px 8px;margin-bottom:8px;font-weight:400}
+#roundHint{margin:9px 0 12px}
+#status{max-height:68px;overflow:auto}
+#items{max-height:clamp(148px,37vh,330px)}
+.showSchedule .hero{display:none}
+.showSchedule .layout{margin-top:22px}
+.showSchedule .primary{min-width:0}
+.scheduleHead{display:flex;gap:12px;justify-content:flex-start;flex-wrap:wrap;padding:15px 18px}
+.scheduleHead h2{font-size:17px}
+#credits{font-size:13px}
+.viewSwitch{display:flex;padding:3px;border-radius:8px;background:#f2f4fa;margin-left:auto}
+.viewSwitch button{font-size:13px;color:#6c7891;padding:5px 12px;border-radius:6px}
+.viewSwitch .on{background:#fff;color:var(--blue);box-shadow:0 1px 4px #24305b1a;font-weight:600}
+.scheduleHead .outline,#week{height:34px;font-size:13px;min-width:0}
+#week{width:105px}
+.sync{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:10px 20px;font-size:12px;color:#65728a}
+#syncState:before{content:"";display:inline-block;width:7px;height:7px;margin-right:8px;border-radius:9px;background:#11b78e}
+#syncState.stale{color:#a45320}
+#syncState.stale:before{background:#e79832}
+.sheetScroll{overflow:auto;border-block:1px solid #e3e7f1}
+.weekGrid{display:grid;grid-template-columns:48px repeat(7,minmax(0,1fr));grid-template-rows:38px repeat(var(--periods),minmax(45px,auto));gap:1px;background:#e9edf5;min-width:655px}
+.weekday,.period,.cell{background:#fff;display:flex;align-items:center;justify-content:center}
+.period,.weekday{font-size:13px;color:#62718f;background:#f7f9fd;font-weight:600}
+.period{font-family:"Segoe UI",sans-serif}
+.cell.today{background:#f9faff}
+.weekday.today{color:#474fd5;background:#ecedff}
+.period,.weekday:first-child{position:sticky;left:0;z-index:2}
+.enrolled,.legendLive{--accent:#067662;--pale:#def6ef}
+.waiting,.legendPool{--accent:#6550bd;--pale:#f0ecff}
+.legend{display:flex;align-items:center;gap:16px;padding:0 20px 12px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.legendLive,.legendPool{display:flex;align-items:center;gap:6px;color:var(--accent);font-weight:600}
+.legendLive:before,.legendPool:before{content:"";width:12px;height:12px;border-radius:4px;background:var(--pale);border:1px solid var(--accent)}
+.legendPool:before{border-style:dashed}
+.legend .check{margin-left:auto;font-size:12px}
+#conflictCount.warn{color:#b15421}
+.lesson{position:relative;z-index:1;margin:3px;display:flex;flex-direction:column;padding:0;align-items:stretch;justify-content:stretch;gap:3px;border-radius:7px;white-space:normal;text-align:left;overflow:visible;min-width:0}
+.lesson:hover{background:transparent;outline:2px solid #adbcdd}
+.lessonPart{display:flex;flex:1 0 auto;flex-direction:column;justify-content:center;align-items:flex-start;gap:3px;background:var(--pale);color:var(--accent);border-radius:7px;padding:4px 7px;border-left:3px solid var(--accent);min-width:0}
+.lessonPart.waiting{border:1px dashed #9381dc;border-left:3px solid #8065d9}
+.lesson strong{font-size:13px;line-height:1.27;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;max-width:100%}
+.lesson .teacher,.courseMeta{font-size:11px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.courseMeta{font-weight:500}
+.lesson.combined .lessonPart{padding:3px 5px;gap:1px}
+.lesson.combined strong{font-size:12px}
+.lesson.combined .courseMeta{font-size:10px}
+.lesson.clash:after{content:"!";position:absolute;top:-4px;right:-4px;border-radius:50%;width:16px;height:16px;background:#cd5827;color:white;font:bold 11px/16px "Segoe UI";text-align:center;box-shadow:0 0 0 1px white}
+.tag{background:var(--pale);color:var(--accent);font-size:12px;border-radius:6px;padding:3px 8px;white-space:nowrap}
+.priority{min-width:0;width:80px;flex:none;height:30px;font-size:12px;padding:0 4px;color:#424b78;background:#f7f9fd}
+#courseDetails{width:min(504px,94vw)}
+.detailHead{display:flex;align-items:center;gap:8px;padding:6px 0}
+.detailHead h2{font-size:16px;overflow-wrap:anywhere}
+.detailHead .priority{margin-left:auto}
+#courseBody dl{padding-bottom:13px;border-bottom:1px solid var(--line);font-size:13px}
+#courseBody .detailNote{font-size:12px}
+.clashHelp,.swapWarning{padding:12px 14px;font-size:13px;line-height:1.65;color:#8e411a;background:#fff4e4;border-radius:10px;margin:0 0 12px}
+#openPlan{margin-top:7px;font-size:13px;color:#097560;font-weight:600}
+#armed{padding:10px 18px;color:#974212;background:#fff2dc;line-height:1.65;overflow-wrap:anywhere;font-size:12px}
+#modal.hasSwaps{width:min(580px,94vw)}
+.hasSwaps .review{max-height:18vh;margin-bottom:14px}
+.swapWarning p{font-size:13px;color:inherit;margin:5px 0 0}
+.swapChoice{display:flex;gap:10px;align-items:flex-start;cursor:pointer;border:1px solid #dce1ed;padding:12px 14px;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}
+.swapChoice:has(:checked){border-color:#cb6940;background:#fff9f5}
+.swapChoice input{flex:none;margin-top:3px;accent-color:#ad482b}
+.outgoing,.incoming{margin-top:7px;color:#ab4120}
+.incoming{color:#067662}
+.outgoing span,.incoming span{font-size:12px;color:var(--muted)}
+.sheetTip{font-size:12px;color:var(--muted);padding:11px 18px}
+.scheduled{width:100%;justify-content:flex-start;white-space:normal;text-align:left}
+.scheduled div{flex:1;min-width:0;overflow-wrap:anywhere}
+.swatch{width:9px;height:30px;border-radius:4px;background:var(--accent)}
+.note{color:#a45b23;font-size:12px}
+#courseBody dl{display:grid;grid-template-columns:72px 1fr;gap:10px 15px}
+#courseBody dt{color:var(--muted)}
+#courseBody dd{margin:0;overflow-wrap:anywhere}
+#courseBody h2:not(:first-child){border-top:1px solid var(--line);padding-top:12px}
+@media(max-width:1120px){.scheduleHead{gap:8px;padding:12px}.scheduleHead .outline{padding:0 8px}.showSchedule .layout{gap:12px}.viewSwitch button{padding:4px 8px}.queue .options{padding:15px}.weekGrid{grid-template-columns:36px repeat(7,minmax(0,1fr));min-width:602px}.lesson{margin:2px}.lessonPart{padding-inline:4px}}
+@media(max-width:810px){.showSchedule .primary{width:100%}.weekGrid{min-width:680px}}

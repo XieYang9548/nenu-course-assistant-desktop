@@ -1,0 +1,44 @@
+body:has(#signIn[open],#terms[open]){overflow:hidden}
+#terms::backdrop,#signIn::backdrop{background:radial-gradient(ellipse at 80% 15%,#e5ecff,transparent 55%),linear-gradient(135deg,#f3f5ff,#f0f6fb)}
+#terms{width:min(620px,92vw);padding:30px 35px;max-height:93vh;border-radius:22px;box-shadow:0 24px 66px #2a39721a}
+.noticeHeading,.rememberRow,.consentRow{display:flex;align-items:center;gap:14px}
+.noticeHeading h1{font-size:23px}
+.noticeMark{display:grid;place-items:center;width:50px;height:50px;border-radius:14px;background:#eceeff;color:var(--blue)}
+.noticeMark svg{width:27px;height:27px}
+.noticeCopy{padding:0 0 15px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.noticeCopy h3{font-size:15px;margin:17px 0 5px}
+.noticeCopy p{font-size:14px;line-height:1.75;margin:0}
+.noticeFoot{color:#727e93;font-size:12px;margin:6px 0 0 22px}
+#terms .check{white-space:normal;color:#243257;font-weight:600}
+#terms input{flex:none}
+.rememberRow,.consentRow{justify-content:space-between;margin-bottom:13px}
+.rememberRow #forget{color:var(--blue)}
+#accountBox{font-size:12px;line-height:1.65;color:var(--muted);margin-bottom:16px}
+#account{width:100%;border:1px solid #d5daea;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:8px;color:#283451}
+#prepareSwap,#revokeSwap{font-size:13px;color:var(--blue);padding:3px 0}
+#revokeSwap{color:#aa472d}
+#prepareSwap.ready{color:#067662}
+.consentRow:has(#prepareSwap:disabled){display:none}
+#signIn[open]{display:grid;grid-template-columns:51% 49%;width:min(944px,92vw);border-radius:24px;box-shadow:0 26px 72px #2a39721c;padding:0;max-height:94vh}
+.signPanel,.signVisual{display:flex;flex-direction:column;justify-content:center}
+.signVisual{position:relative;overflow:hidden;background:linear-gradient(150deg,#e4e7ff,#eff5ff 65%,#e1eaff);padding:40px;justify-content:flex-start;min-height:496px}
+.signVisual .brand{font-size:18px}
+#signCampus .campus{max-width:none;width:147%;height:auto;bottom:0;right:-11%}
+.signCopy{margin-top:66px}
+.signCopy h1{font-size:35px;letter-spacing:.8px;margin:8px 0}
+.signCopy p{font-size:14px;color:#535e83;margin:0}
+.signPanel{padding:42px clamp(34px,4.2vw,60px)}
+.schoolTag{display:flex;gap:6px;align-items:center;color:#5157d7;font-size:14px;font-weight:600}
+.signPanel h2{font-size:26px;line-height:1.4;margin:13px 0 0}
+.signPanel p{margin:10px 0 25px;line-height:1.8;font-size:14px}
+.signPanel .wide{height:46px;flex:none}
+#offline{margin-top:13px;border-color:#dce1ef;color:#414e6b}
+.privacy{margin-top:23px;line-height:1.8;color:#75829b;font-size:12px}
+#authNotice{margin:-8px 0 16px;padding:10px 13px;border-radius:8px;background:#f0f3fe;color:#414e84;font-size:13px}
+@media(max-width:760px){
+#signIn[open]{grid-template-columns:1fr;width:min(94vw,460px)}
+.signVisual{min-height:92px;padding:24px;justify-content:center}
+.signCopy{display:none}
+#signCampus .campus{width:64%;right:-5%}
+.signPanel{padding:26px 28px}
+}
