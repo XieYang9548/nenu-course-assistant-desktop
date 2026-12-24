@@ -1,3 +1,7 @@
+# NENU 选课助手桌面版
+
+本仓库包含基于 [原项目](https://github.com/Asukayanamii/nenu-course-assistant) 二次开发的 [桌面版源码与说明](./NENU-Desk/README.md)。主要修改：Windows 桌面封装、选课工作台和离线演示；修改日期：2026-12-24。原项目许可限制商业使用，详见 [LICENSE](./LICENSE)。
+
 # NENU 选课辅助项目 · Python 与 Web 工程案例
 
 这个独立、非官方的项目以课程查询和选退课为例，展示如何在 Flask 中管理长时间运行的任务、让多个网页共享进度，以及如何处理请求超时、会话失效和部分操作失败。源码供非商业学习和技术交流，使用范围见 [许可协议](LICENSE)。
