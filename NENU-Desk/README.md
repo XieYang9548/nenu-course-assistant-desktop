@@ -3,7 +3,7 @@
 本项目基于原项目 [NENU 选课助手](https://github.com/Asukayanamii/nenu-course-assistant) 二次开发。修改日期：2026-12-24。主要修改包括 Windows 桌面封装、选课工作台和离线演示。
 
 
-在 Windows 64 位电脑上双击 **NENU-Desk.exe**，保留同目录的 **lib** 文件夹。依赖 .NET Framework 4.8 和 Microsoft Edge WebView2 运行时。请先退出已打开的旧版助手，避免同时运行。
+仓库未包含预编译的可执行文件，请先在本目录的 PowerShell 中运行 `.\build.ps1` 构建。然后在 Windows 64 位电脑上双击 **NENU-Desk.exe**，保留同目录的 **lib** 文件夹。依赖 .NET Framework 4.8 和 Microsoft Edge WebView2 运行时。请先退出已打开的旧版助手，避免同时运行。
 
 ## 启动声明
 
