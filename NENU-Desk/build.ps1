@@ -32,7 +32,7 @@ $icon.Dispose()
 $graphics.Dispose()
 $bitmap.Dispose()
 $blue.Dispose()
-& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:lib\Microsoft.Web.WebView2.WinForms.dll /r:lib\Microsoft.Web.WebView2.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll /resource:.build\desk.html,desk.html /win32icon:.build\desk.ico /out:.build\NENU-Desk.exe src\Desktop.cs src\Login.cs
+& $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /r:lib\Microsoft.Web.WebView2.WinForms.dll /r:lib\Microsoft.Web.WebView2.Core.dll /r:System.Web.Extensions.dll /r:System.Security.dll /resource:.build\desk.html,desk.html /win32icon:.build\desk.ico /out:.build\NENU-Desk.exe src\Desktop.cs src\Login.cs src\LocalData.cs
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
 Copy-Item lib .build -Recurse -Force
 if (!(Get-Process NENU-Desk -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$PSScriptRoot\NENU-Desk.exe" })) {

@@ -53,7 +53,7 @@ partial class Desk : Form {
     CoreWebView2Environment env;
     WebView2 school;
     Form login;
-    bool busy, writing, exchanging;
+    bool busy, browsing, writing, exchanging;
     readonly HashSet<string> swapPermits=new HashSet<string>();
     string Permit(Request r) {
         string target;
@@ -115,6 +115,7 @@ partial class Desk : Form {
     void Disconnect() {
         exchanging=false;
         swapPermits.Clear();
+        poolFile=null;
         verified=false;
         if (login!=null) login.Dispose();
         school=null; login=null;
@@ -125,6 +126,7 @@ partial class Desk : Form {
     }
     class Request {
         public int id {get;set;}
+        public bool browse {get;set;}
         public string op {get;set;}
         public string pool {get;set;}
         public Dictionary<string,string> data {get;set;}
@@ -137,8 +139,18 @@ partial class Desk : Form {
         Request r;
         try { r=json.Deserialize<Request>(e.WebMessageAsJson); } catch { return; }
         if(r==null) return;
-        if(busy) { Reply(r.id,null,"上一项操作尚未完成"); return; }
-        busy=true;
+        if(r.op=="savePool") {
+            try {SavePool(r); Reply(r.id,true,null);}
+            catch(Exception ex) {Reply(r.id,null,ex.Message);}
+            return;
+        }
+        // Only catalogue reads can share the authenticated browser with a running task.
+        bool catalogue=r.browse && (r.op=="hzkc" || r.op=="kxkc");
+        if(catalogue ? (browsing || !verified) : (busy || (browsing && (r.op=="logout" || r.op=="login")))) {
+            Reply(r.id,null,"上一项操作尚未完成");return;
+        }
+        if(catalogue) browsing=true;
+        else busy=true;
         try {
             if (r.op=="exit") { BeginInvoke((Action)Close);return; }
             if (r.op=="acceptTerms") { termsAccepted=true;Reply(r.id,true,null);return; }
@@ -152,12 +164,17 @@ partial class Desk : Form {
             }
             else if (r.op=="login") {
                 if(verified) throw new Exception("请先退出当前账号");
-                string remember,account;
+                string remember,account,password;
                 bool save=r.data!=null && r.data.TryGetValue("remember",out remember) && remember=="1";
-                if(!save || !r.data.TryGetValue("account",out account)) account="";
+                if(r.data==null || !r.data.TryGetValue("account",out account)) account="";
+                if(!save || !r.data.TryGetValue("password",out password) || password==null) password="";
+                if(r.data!=null) r.data.Remove("password");
                 account=(account??"").Trim();
                 if(account.Length>80 || account.IndexOfAny(new[]{'\r','\n','\0'})>=0) throw new Exception("账号格式不正确");
-                var session=await OpenLogin(save,account);
+                if((save && account=="") || password.Length>512) throw new Exception("请检查账号和密码长度");
+                var loginTask=OpenLogin(save,account,password);
+                password=null;
+                var session=await loginTask;
                 verified=true;
                 Reply(r.id,session,null);
             }
@@ -167,13 +184,13 @@ partial class Desk : Form {
                 if(r.op=="allowSwap") {swapPermits.Add(Permit(r));Reply(r.id,true,null);return;}
                 if(r.op=="cancel" && !swapPermits.Remove(Permit(r))) throw new Exception("此换课组合未授权或已使用");
                 if(r.op=="cancel") exchanging=true;
-                writing = r.op=="add" || r.op=="cancel";
+                if(!catalogue) writing = r.op=="add" || r.op=="cancel";
                 var result = await Query(r);
                 if (ExpiredResponse(result)) throw new SessionExpired();
                 Reply(r.id,result,null);
             }
         } catch (SessionExpired) {
-            Disconnect();
+            verified=false;
             Reply(r.id,null,"登录已失效，请重新登录并核对课表",true);
         } catch (Exception ex) {
             if(r.op=="login") Disconnect();
@@ -182,7 +199,11 @@ partial class Desk : Form {
 #endif
             Reply(r.id,null,ex.Message);
         }
-        finally { writing=false; busy=false; }
+        finally {
+            if(catalogue) browsing=false;
+            else {writing=false;busy=false;}
+            if(!busy && !browsing && !verified && school!=null) Disconnect();
+        }
     }
     void Reply(int id,object value,string error,bool expired=false) {
         if(!IsDisposed && ui.CoreWebView2!=null) ui.CoreWebView2.PostWebMessageAsJson(json.Serialize(new {id,value,error,expired}));

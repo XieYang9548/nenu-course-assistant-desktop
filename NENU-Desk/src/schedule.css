@@ -65,18 +65,9 @@
 .detailHead .priority{margin-left:auto}
 #courseBody dl{padding-bottom:13px;border-bottom:1px solid var(--line);font-size:13px}
 #courseBody .detailNote{font-size:12px}
-.clashHelp,.swapWarning{padding:12px 14px;font-size:13px;line-height:1.65;color:#8e411a;background:#fff4e4;border-radius:10px;margin:0 0 12px}
+.clashHelp{padding:12px 14px;font-size:13px;line-height:1.65;color:#8e411a;background:#fff4e4;border-radius:10px;margin:0 0 12px}
 #openPlan{margin-top:7px;font-size:13px;color:#097560;font-weight:600}
 #armed{padding:10px 18px;color:#974212;background:#fff2dc;line-height:1.65;overflow-wrap:anywhere;font-size:12px}
-#modal.hasSwaps{width:min(580px,94vw)}
-.hasSwaps .review{max-height:18vh;margin-bottom:14px}
-.swapWarning p{font-size:13px;color:inherit;margin:5px 0 0}
-.swapChoice{display:flex;gap:10px;align-items:flex-start;cursor:pointer;border:1px solid #dce1ed;padding:12px 14px;border-radius:10px;margin:10px 0;overflow-wrap:anywhere}
-.swapChoice:has(:checked){border-color:#cb6940;background:#fff9f5}
-.swapChoice input{flex:none;margin-top:3px;accent-color:#ad482b}
-.outgoing,.incoming{margin-top:7px;color:#ab4120}
-.incoming{color:#067662}
-.outgoing span,.incoming span{font-size:12px;color:var(--muted)}
 .sheetTip{font-size:12px;color:var(--muted);padding:11px 18px}
 .scheduled{width:100%;justify-content:flex-start;white-space:normal;text-align:left}
 .scheduled div{flex:1;min-width:0;overflow-wrap:anywhere}

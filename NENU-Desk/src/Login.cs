@@ -2,8 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -19,23 +17,6 @@ partial class Desk {
     const string AuthPage="https://authserver.nenu.edu.cn/authserver/login";
 #endif
     const string SavedProfile="SchoolRemembered";
-    string AccountFile { get {return Path.Combine(AppDataRoot,"account.dat");} }
-    // Store only the optional account identifier entered in our UI, never a password.
-    string StoredAccount() {
-        var bytes=ProtectedData.Unprotect(File.ReadAllBytes(AccountFile),null,DataProtectionScope.CurrentUser);
-        return Encoding.UTF8.GetString(bytes).TrimStart('\n');
-    }
-    object ReadAccount() {
-        if(!File.Exists(AccountFile)) return new {remember=false,account=""};
-        try {
-            return new {remember=true,account=StoredAccount()};
-        } catch(Exception) {throw new Exception("无法读取本机保存的账号，请先忘记账号后再试");}
-    }
-    void SaveAccount(string account) {
-        Directory.CreateDirectory(AppDataRoot);
-        var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes("\n"+account),null,DataProtectionScope.CurrentUser);
-        File.WriteAllBytes(AccountFile,bytes);
-    }
     CoreWebView2ControllerOptions SchoolOptions(bool remember) {
         var options=env.CreateCoreWebView2ControllerOptions();
         options.IsInPrivateModeEnabled=!remember;
@@ -53,21 +34,63 @@ partial class Desk {
             } finally {Controls.Remove(cleaner);}
         }
     }
-    async Task PrefillAccount(CoreWebView2 browser,string account) {
-        if(String.IsNullOrEmpty(account)) return;
-        Uri current;
-        if(!Uri.TryCreate(browser.Source,UriKind.Absolute,out current) || current.GetLeftPart(UriPartial.Path)!=AuthPage) return;
-        // Fill only an empty, visible username field on the school authentication page.
-        var script=@"((url,account)=>{
-          if(location.origin+location.pathname!==url)return;
-          const field=[...document.querySelectorAll('input[type=text][name=username]')]
-            .find(el=>el.getClientRects().length && !el.readOnly && !el.disabled);
-          if(!field||field.value)return;
-          field.value=account;
-          field.dispatchEvent(new Event('input',{bubbles:true}));
-          field.dispatchEvent(new Event('change',{bubbles:true}));
-        })("+json.Serialize(AuthPage)+","+json.Serialize(account)+");";
-        await browser.ExecuteScriptAsync(script);
+    // The SSO page unlocks its password field asynchronously after focus.
+    // Probe first, then recheck the page, form and username before passing a password.
+    const string FillScript=@"((url,account,hasPassword,password)=>{
+      if(window!==top || location.origin+location.pathname!==url)return 'stop';
+      const visible=el=>el.getClientRects().length && getComputedStyle(el).visibility==='visible' && !el.disabled;
+      const names=[...document.querySelectorAll('input[name=username],input#username')]
+        .filter(el=>el.type==='text' && visible(el));
+      if(!names.length)return 'wait';
+      if(names.length!==1)return 'stop';
+      const field=names[0], form=field.form;
+      if(!form || new URL(form.action).origin!==location.origin)return 'stop';
+      if(field.value && field.value!==account)return 'different';
+      const fill=(el,value)=>{
+        el.value=value;
+        for(const type of ['input','change']) el.dispatchEvent(new Event(type,{bubbles:true}));
+      };
+      if(!field.value){
+        if(field.readOnly || password)return 'stop';
+        fill(field,account);
+      }
+      if(field.value!==account)return 'different';
+      if(!hasPassword)return 'username';
+      const fields=[...form.querySelectorAll('input[type=password]')]
+        .filter(el=>el.form===form && (el.id==='password'||el.name==='password'||el.name==='passwordText') && visible(el));
+      if(!fields.length)return 'wait';
+      if(fields.length!==1)return 'stop';
+      const box=fields[0];
+      if(box.value)return 'occupied';
+      if(box.readOnly){
+        if(document.activeElement!==box)box.focus({preventScroll:true});
+        return 'wait';
+      }
+      if(!password)return 'ready';
+      fill(box,password);
+      return box.value?'filled':'stop';
+    })";
+    async Task<string> PrefillAccount(CoreWebView2 browser,Credentials credentials,Func<bool> active) {
+        if(String.IsNullOrEmpty(credentials.account)) return null;
+        bool hasPassword=!String.IsNullOrEmpty(credentials.password);
+        string prefix=FillScript+"("+json.Serialize(AuthPage)+","+json.Serialize(credentials.account)+","+json.Serialize(hasPassword)+",";
+        bool ready=false;
+        for(int attempt=0;attempt<32 && active();attempt++) {
+            Uri current;
+            if(!Uri.TryCreate(browser.Source,UriKind.Absolute,out current) || current.GetLeftPart(UriPartial.Path)!=AuthPage) return null;
+            string script=prefix+(ready?json.Serialize(credentials.password):"null")+");";
+            string state=json.Deserialize<string>(await browser.ExecuteScriptAsync(script));
+            if(!active()) return null;
+            if(state=="filled") return "已填入账号和密码，请在校方页面完成验证并登录。";
+            if(state=="username") return "已填入账号。要保存密码，请在助手登录页勾选保存并填写密码。";
+            if(state=="different") return "页面账号与助手账号不同，未填入密码。请核对登录账号。";
+            if(state=="occupied") return "密码框已有内容，已保留。请核对后登录。";
+            if(state=="ready") {ready=true;continue;}
+            if(state!="wait") break;
+            ready=false;
+            await Task.Delay(125);
+        }
+        return "未能自动填写，请切换到账号密码登录并手动输入。";
     }
     class SessionExpired : Exception { }
     static string Field(Dictionary<string,object> obj,string key) {
@@ -94,8 +117,11 @@ partial class Desk {
         string path=new Uri(url).AbsolutePath;
         return path=="/new/welcome.page" || path=="/xsxk.html" || path=="/" || path=="/new/";
     }
-    async Task<object> OpenLogin(bool remember,string account) {
+    async Task<object> OpenLogin(bool remember,string account,string password) {
         Disconnect();
+        var previous=remember?StoredAccount():new Credentials();
+        var credentials=new Credentials {account=account,password=remember?
+            (password!=""?password:previous.account==account?previous.password:null):null};
         var window=new Form {
             Text="东北师范大学  ·  教务登录", Width=(int)(1060*scale), Height=(int)(760*scale),
             StartPosition=FormStartPosition.CenterParent, Icon=Icon, BackColor=Color.White,
@@ -119,10 +145,11 @@ partial class Desk {
         window.Controls.Add(school);window.Controls.Add(bar);
         await school.EnsureCoreWebView2Async(env,SchoolOptions(remember));
         var web=school.CoreWebView2;
-        web.Settings.IsPasswordAutosaveEnabled=remember;
+        web.Settings.IsPasswordAutosaveEnabled=false;
         web.Settings.IsGeneralAutofillEnabled=false;
-        if(remember && (!File.Exists(AccountFile) || account!=StoredAccount()))
+        if(remember && (password!="" || account!=previous.account))
             await web.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.AllSite);
+        previous=null;password=null;
         web.Settings.AreDevToolsEnabled=false;
         web.Settings.AreDefaultContextMenusEnabled=false;
         var result=new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -145,21 +172,15 @@ partial class Desk {
                     hint.Text="未能确认选课权限。请先完成登录，或进入校方选课页后再点「验证登录」。";
                     return;
                 }
-                // Only pass the term label to the workbench.
                 var config=(Dictionary<string,object>)data;
                 object control;
                 config.TryGetValue("xkkz",out control);
                 string term=Field(control as Dictionary<string,object>,"xnxqmc");
                 if(String.IsNullOrEmpty(term)) term=Field(config,"xnxqmc");
-                bool saved=false;
-                if(remember) {
-                    try { SaveAccount(account); saved=true; }
-                    catch(IOException) {}
-                    catch(UnauthorizedAccessException) {}
-                    catch(CryptographicException) {}
-                }
+                var session=RestoreSession(config,term,credentials,remember);
+                credentials.password=null;
                 window.Hide();
-                result.TrySetResult(new {term,saved});
+                result.TrySetResult(session);
             } catch(SessionExpired) {
                 if(!result.Task.IsCompleted && current==revision) hint.Text="尚未登录，请在校方页面完成认证。";
             } catch(Exception) {
@@ -192,7 +213,7 @@ partial class Desk {
                 return;
             }
             address.Text=uri.GetLeftPart(UriPartial.Authority);
-            hint.Text=Official(a.Uri) ? "正在打开教务系统…" : "请在下方校方页面完成认证。助手不会读取密码或验证码。";
+            hint.Text=Official(a.Uri) ? "正在打开教务系统…" : "请核对统一认证账号，在校方页面完成登录和验证码验证。";
         };
         web.NavigationCompleted+=async (s,a)=>{
             if(result.Task.IsCompleted) return;
@@ -202,9 +223,13 @@ partial class Desk {
                 return;
             }
             done.Enabled=Official(web.Source) && !checking;
-            if(remember && !Official(web.Source)) {
-                try {await PrefillAccount(web,account);}
-                catch(Exception) {if(!result.Task.IsCompleted) hint.Text="自动填入账号失败，请在校方页面手动填写。";}
+            if(!Official(web.Source)) {
+                int pageRevision=revision;
+                Func<bool> active=()=>!result.Task.IsCompleted && revision==pageRevision && login==window && !window.IsDisposed;
+                try {
+                    var message=await PrefillAccount(web,credentials,active);
+                    if(active() && message!=null) hint.Text=message;
+                } catch(Exception) {if(active()) hint.Text="自动填入失败，请在校方页面手动填写。";}
                 return;
             }
             if(!done.Enabled) return;

@@ -98,3 +98,89 @@ test('两班都在池中，先抢到低优先级，后续出现余量才换为�
   assert.deepEqual(actions,['add 001','cancel 001','add 002']);
   assert.deepEqual(rows.map(P.key),['002']);
 });
+test('一次同意后两组独立冲突依次换课，无授权、同级或多重冲突保留原课',async()=>{
+  const second={...old,kcrwdm:'003',kcptdm:'other',xqjc:'周四1-2节'};
+  const next={...target,kcrwdm:'004',kcptdm:'other-new',xqjc:'周四1-2节'};
+  for(const kind of ['enabled','disabled','equal','multiple']) {
+    let rows=[old,second];
+    if(kind==='multiple') rows.push({...old,kcrwdm:'005'},{...second,kcrwdm:'006'});
+    const actions=[];
+    await C.run({items:[target,next],priorities:kind==='equal'?new Map():new Map([['002',3],['004',3]]),
+      autoSwap:kind!=='disabled',rounds:1,signal:new AbortController().signal,
+      pause:async()=>{},update:()=>{},call:async(op,pool,data)=>{
+        if(op==='yxkc')return {rows:rows.filter(x=>x.pool===pool)};
+        if(op==='kxkc')return {rows:[target,next].filter(x=>x.kcptdm===data.kcptdm)};
+        actions.push(op+' '+data.kcrwdm);
+        if(op==='cancel')rows=rows.filter(x=>x.kcrwdm!==data.kcrwdm);
+        else rows.push([target,next].find(x=>x.kcrwdm===data.kcrwdm));
+        return {code:0};
+      }});
+    assert.deepEqual(actions,kind==='enabled'?['cancel 001','add 002','cancel 003','add 004']:[]);
+  }
+});
+test('最后一轮异步加入的课程获得完整轮数并共用速率限制',async()=>{
+  const first={...target,jxbrs:30},second={...first,kcrwdm:'003',kcptdm:'other'};
+  for(const rounds of [1,3]) {
+    let now=0,round=0;
+    const queue=[],seen=[];
+    await C.run({items:[first],rounds,rate:2,signal:new AbortController().signal,
+      clock:()=>now,pause:async ms=>{now+=ms;},update:()=>{},onRound:n=>round=n,
+      takeNew:()=>queue.splice(0),call:async(op,pool,data)=>{
+        if(op==='yxkc') return {rows:[]};
+        assert.equal(op,'kxkc');
+        seen.push([data.kcptdm,now]);
+        if(round===rounds) queue.push({course:second,level:3});
+        return {rows:[data.kcptdm==='other'?second:first]};
+      }});
+    assert.deepEqual(seen,Array.from({length:rounds*2},(_,i)=>[i<rounds?'new':'other',500*i]));
+  }
+});
+test('运行中加入高优先级课程仅在同意自动换课后可退原课',async()=>{
+  for(const autoSwap of [false,true]) {
+    let rows=[old];
+    const actions=[],queue=[{course:target,level:3}];
+    await C.run({items:[old],autoSwap,rounds:1,signal:new AbortController().signal,
+      pause:async()=>{},update:()=>{},takeNew:()=>queue.splice(0),call:async(op,pool,data)=>{
+        if(op==='yxkc') return {rows:rows.filter(c=>c.pool===pool)};
+        if(op==='kxkc')return {rows:[target]};
+        actions.push(op);rows=op==='cancel'?[]:[target];return {code:0};
+      }});
+    assert.deepEqual(actions,autoSwap?['cancel','add']:[]);
+  }
+});
+test('高优先级未到选课时间，低优先级选上后不能因有余量提前退课',async()=>{
+  const low={...old,jxbrs:1,pkrs:2},actions=[];
+  let rows=[],round=0;
+  await C.run({items:[low,target],priorities:levels,rounds:5,autoSwap:true,
+    signal:new AbortController().signal,pause:async()=>{},onRound:n=>round=n,update:()=>{},
+    call:async(op,pool,data)=>{
+      if(op==='yxkc')return {rows:rows.filter(x=>x.pool===pool)};
+      if(op==='kxkc')return {rows:[pool===low.pool?low:target]};
+      actions.push([round,op,data.kcrwdm]);
+      if(op==='cancel')rows=[];
+      else if(pool===target.pool && round<=3)return {code:-1,message:'不在选课时间'};
+      else if(pool===target.pool && rows.length)return {code:-1,message:'上课时间有冲突'};
+      else rows.push(pool===target.pool?target:low);
+      return {code:0};
+    }});
+  assert.deepEqual(actions,[[1,'add','002'],[1,'add','001'],[2,'add','002'],[3,'add','002'],
+    [4,'add','002'],[5,'cancel','001'],[5,'add','002']]);
+});
+test('退课前的临时查询失败可重试，退课后读超时绝不自动重复退课',async()=>{
+  let drops=0,reads=0;
+  await assert.rejects(C.run({items:[target],priorities:levels,rounds:0,autoSwap:true,
+    signal:new AbortController().signal,pause:async()=>{},update:()=>{},onRound:n=>assert.ok(n<=3),
+    call:async(op,pool)=>{
+      if(op==='yxkc') {
+        if(drops)throw Error('响应超时');
+        return {rows:pool===old.pool?[old]:[]};
+      }
+      if(op==='kxkc'){
+        if(++reads===2) return {code:-1,message:'选课尚未开放'};
+        if(reads===4) throw Error('请求超时');
+        return {rows:[target]};
+      }
+      assert.equal(op,'cancel');drops++;return {code:0};
+    }}),/退选异常/);
+  assert.equal(drops,1);assert.equal(reads,6);
+});

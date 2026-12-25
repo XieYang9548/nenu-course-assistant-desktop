@@ -75,3 +75,73 @@ test('重复分页时终止查询',async()=>{
 test('远端未确认的业务错误不自动循环',async()=>{
   const f=setup({rounds:5,reply:{code:-1,message:'超过学分上限'}});await f.run();assert.equal(f.adds(),1);assert.equal(f.events.at(-1).state,'未选上');
 });
+test('未开放、普通失败按设置轮数反复提交，权限和学分限制不重试',async()=>{
+  for(const message of ['当前不在选课时间范围内，请稍后再试','选课尚未开放','还未到本轮选课时间',
+    '非选课时段','当前选课未开始','选课失败，操作未成功','申请未成功','']) {
+    const f=setup({rounds:5,reply:{code:-1,message}});
+    await f.run();
+    assert.equal(f.adds(),5,message);
+    assert.equal(f.events.at(-1).state,'未选上');
+  }
+  for(const message of ['没有选课权限','先修不满足','超过学分上限','需要确认','不具备选课资格']) {
+    const f=setup({rounds:5,reply:{code:-1,message}});
+    await f.run();assert.equal(f.adds(),1,message);
+  }
+});
+test('持续模式经过 1000 轮未开放仍按优先级尝试，成功后休眠，新课唤醒再手动停止',async()=>{
+  const signal=new AbortController(),queue=[],added=[],courseList=[target,other];
+  const third={...other,kcrwdm:'103',kcptdm:'3',kcbh:'third',kcmc:'新加入'};
+  const chosen=[];
+  let round=0,now=0,idles=0,closed=0;
+  await C.run({items:courseList,rate:5,priorities:new Map([['100',1],['101',3]]),signal:signal.signal,
+    clock:()=>now,pause:async ms=>{now+=ms;},onRound:n=>{round=n;assert.ok(n<=1002);},
+    update:(c,state)=>{if(state==='等待开放') closed++;},
+    waitForNew:async()=>{
+      if(++idles===1) {
+        assert.equal(chosen.length,2);
+        queue.push({course:third,level:3});
+      } else signal.abort();
+    },takeNew:()=>queue.splice(0),
+    call:async(op,pool,d)=>{
+      if(op==='yxkc') return {rows:chosen.filter(c=>c.pool===pool)};
+      if(op==='kxkc') return {rows:[...courseList,third].filter(x=>x.kcptdm===d.kcptdm)};
+      assert.equal(op,'add');
+      assert.equal(now,200*added.length);
+      added.push(d.kcrwdm);
+      if(round<=1000)return {code:-1,msg:'不在选课时间，请稍后再试'};
+      chosen.push([...courseList,third].find(c=>c.kcrwdm===d.kcrwdm));
+      return {code:0};
+    }});
+  assert.equal(closed,2000);assert.equal(idles,2);
+  assert.deepEqual(added,[...Array(1001).fill(['101','100']).flat(),'103']);
+});
+test('读课表、查余量、失败后复查遇到未开放均可继续，间隔不被跳过',async()=>{
+  let now=0,reads=0,checks=0,adds=0;
+  const waits=[],labels=[];
+  await C.run({items:[target],rounds:0,signal:new AbortController().signal,clock:()=>now,
+    pause:async ms=>{now+=ms;waits.push(ms);},update:(c,state)=>labels.push(state),
+    onRound:n=>assert.ok(n<12),call:async(op,pool)=>{
+      if(op==='yxkc'){
+        if(++reads===1 || reads===6) return {code:-1,message:'当前不在选课时间'};
+        return {rows:adds===2?[target]:[]};
+      }
+      if(op==='kxkc'){
+        if(++checks===1)return {code:-1,message:'选课尚未开放'};
+        if(checks===2)return {code:-1,message:'系统繁忙'};
+        if(checks===3)return {rows:[]};
+        if(checks===4)return {rows:[{...target,pkrs:null}]};
+        return {rows:[target]};
+      }
+      assert.equal(op,'add');
+      return ++adds===1?{code:-1,message:'申请失败'}:{code:0};
+    }});
+  assert.equal(adds,2);assert.equal(labels.at(-1),'已选上');
+  assert.equal(labels.filter(x=>x==='等待开放').length,3);
+  assert.equal(waits[0],1000);assert.ok(waits.includes(10000));
+});
+test('持续模式在等待开放时可立即停止，限流优先于重试提示',async()=>{
+  const f=setup({rounds:0,reply:{code:-1,message:'不在选课时间'},pause:async()=>f.abort.abort()});
+  await f.run();assert.equal(f.adds(),1);
+  const limited=setup({rounds:0,reply:{code:-429,message:'不在选课时间'}});
+  await assert.rejects(limited.run(),/限流/);assert.equal(limited.adds(),1);
+});

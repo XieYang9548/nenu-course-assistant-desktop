@@ -29,31 +29,52 @@ host?.addEventListener('message',({data})=>{
   const slot=requests.get(data.id);
   if(!slot) return;
   requests.delete(data.id);
-  if(data.expired) expired=true;
+  if(data.expired) {expired=true;controller?.abort();}
   if(data.error) slot.reject(Error(data.error)); else slot.resolve(data.value);
 });
-function remote(op,pool='',data={}) {
+function remote(op,pool='',data={},browse=false) {
   if(!host) return Promise.reject(Error('请在 Windows 桌面版中连接教务系统'));
   const id=++seq;
   return new Promise((resolve,reject)=>{
     requests.set(id,{resolve,reject});
-    host.postMessage({id,op,pool,data});
+    host.postMessage({id,op,pool,data,browse});
   });
 }
 
 let demo=demoSession(), items=demo.items, logs=[], selected=[], list=[], pool='', page=0, rounds=0;
 let currentRound=0,attempts=new Map(),remaining=0;
 const priorities=new Map();
-let prepared=null;
-function invalidatePlan() {
-  if(prepared) status('已取消预先授权，请重新核对方案。');
-  prepared=null;
-  $('armed').hidden=true;
+let prepared=false,searchBusy=false,canSave=false,poolSave=Promise.resolve(),saveVersion=0;
+function storageNote(msg='') {
+  $('storageNote').textContent=msg;$('storageNote').hidden=!msg;
 }
-function planKey(pairs) {
-  const course=c=>[c.pool,Priority.key(c),c.kcptdm,c.kcmc,c.kcbh,c.jxbdm,c.jxbmc,c.teaxms,c.xqjc,c.zcsm,c.zcmc,c.skzc,levelOf(c)];
-  return JSON.stringify([!!demo,rounds,$('rate').valueAsNumber,items.map(course),selected.map(course).sort((a,b)=>a[1].localeCompare(b[1])),
-    pairs.map(p=>[course(p.high),course(p.low),p.conditional])]);
+function persistPool() {
+  if(demo||!canSave) return;
+  const fields=['pool','kcptdm','kcrwdm','kcmc','kcbh','jxbdm','jxbmc','teaxms','xqjc','zcsm','zcmc','skzc',
+    'jxcdmcs','jxcdmc','jsmc','xf','pkrs','jxbrs','kkyxmc'];
+  const courses=items.map(c=>Object.fromEntries(fields.filter(k=>['string','number'].includes(typeof c[k])).map(k=>[k,c[k]])));
+  const snapshot=JSON.stringify({courses,levels:[...priorities]});
+  const version=++saveVersion;
+  poolSave=remote('savePool','',{snapshot}).then(()=>{
+    if(version===saveVersion) storageNote();
+  }).catch(e=>{
+    if(version===saveVersion) storageNote('更改未保存 · '+e.message);
+  });
+}
+function loadPool(result) {
+  ++saveVersion;
+  canSave=!demo&&!result.warning;
+  storageNote(result.warning);
+  if(!canSave||!result.snapshot) return;
+  try {
+    const {courses,levels}=JSON.parse(result.snapshot);
+    if(!Array.isArray(courses)||!Array.isArray(levels)) throw Error();
+    if(courses.length) Courses.validate(courses);
+    for(const [key,rank] of levels) if(typeof key==='string'&&[1,3].includes(rank)) priorities.set(key,rank);
+    items=courses;
+  } catch {
+    priorities.clear();canSave=false;storageNote('本地预选池格式异常，已保留原文件，本次变更不会保存。');
+  }
 }
 const levelOf=c=>Priority.rank(c,priorities);
 function prioritySelect(c,attr) {
@@ -62,9 +83,8 @@ function prioritySelect(c,attr) {
 }
 function setPriority(c,n) {
   if(busy||![1,2,3].includes(n)) return;
-  invalidatePlan();
   if(n===2) priorities.delete(Priority.key(c)); else priorities.set(Priority.key(c),n);
-  states.clear();attempts.clear();currentRound=0;status();
+  persistPool();states.clear();attempts.clear();currentRound=0;status();
   drawQueue();if(active==='mine') renderSchedule();
 }
 let checks=0,checkTimes=[],startedAt=0;
@@ -78,13 +98,14 @@ function renderMetrics() {
 function rateHint() {
   const rate=$('rate').valueAsNumber;
   $('roundHint').textContent=$('rate').validity.valid?
-    '全池每 '+Number((1/rate).toFixed(2))+' 秒查一个班。'+(rounds===1?'只查一轮。':'有余量就申请。'):
+    '全池每 '+Number((1/rate).toFixed(2))+' 秒查一个班。'+(!rounds?'持续运行，空闲待命。':rounds===1?'只查一轮。':'有余量就申请。'):
     '请输入 0.1–5 之间的数值，步长 0.1。';
 }
-$('rate').oninput=()=>{invalidatePlan();drawQueue();};
+$('rate').oninput=drawQueue;
 let busy=false, controller=null, active='search', states=new Map(), filters={}, expanded=new Map(), toastTimer, expired=false;
 const pageSize=10;
 const call=(...args)=>demo?demo.call(...args):remote(...args);
+const browse=(op,pool,data)=>call(op,pool,data,true);
 function toast(msg) {
   $('toast').textContent=msg;$('toast').hidden=false;clearTimeout(toastTimer);
   toastTimer=setTimeout(()=>$('toast').hidden=true,3300);
@@ -95,18 +116,10 @@ function log(msg) {
   $('logs').innerHTML=logs.map(([t,m])=>'<div class="line"><time>'+esc(t)+'</time><div>'+esc(m)+'</div></div>').join('')||empty('暂无操作记录','clock');
 }
 function status(msg='') { $('status').textContent=msg;$('status').hidden=!msg; }
-function ask(title,msg,yes,review=[],pairs=[],advance=false) {
+function ask(title,msg,yes,review=[],risk=false) {
   $('message').innerHTML='<h2>'+esc(title)+'</h2><p>'+esc(msg)+'</p><div class="review">'+review.map(c=>'<div><strong>'+esc(nameOf(c))+'</strong><br>'+esc(info(c))+'<br><span class="sub">教学班标识 '+esc(c.kcrwdm)+'</span></div>').join('')+'</div>';
   const dialog=$('modal');
-  dialog.classList.toggle('hasSwaps',pairs.length>0);
-  if(pairs.length) {
-    const describe=c=>'<b>'+esc(c.kcmc)+'</b> · '+Priority.names[levelOf(c)]+'优先<br><span>'+
-      esc([c.jxbmc,c.teaxms,info(c),c.zcsm||c.skzc,'任务码 '+c.kcrwdm].filter(Boolean).join(' · '))+'</span>';
-    $('message').insertAdjacentHTML('beforeend','<div class="swapWarning"><strong>'+(advance?'提前授权 · 下次启动时执行':'可选换课授权 · 仅本次有效')+'</strong>'+
-      '<p>新课有余量时将先退原课，再申请新课。余量不会锁定，可能两门都选不上。新课明确失败时，允许尝试恢复原课一次，无法保证成功。'+(advance?'仅授权下列组合，启动后不再询问。':'未勾选则保留原课。')+'</p></div>'+
-      pairs.map((p,i)=>'<label class="swapChoice">'+(advance?'':'<input type="checkbox" data-grant="'+i+'">')+'<span><strong>'+(advance?'组合 '+(i+1)+' · ':'允许')+(p.conditional?'原课选上后再':'')+'换课</strong>'+
-      '<div class="outgoing">退 · '+describe(p.low)+'</div><div class="incoming">选 · '+describe(p.high)+'</div></span></label>').join(''));
-  }
+  dialog.classList.toggle('risk',risk);
   $('yes').textContent=yes;
   $('yes').onclick=()=>dialog.close('yes');
   $('back').onclick=()=>dialog.close('back');
@@ -125,12 +138,21 @@ function switchTab(tab) {
   document.querySelector('main').classList.toggle('showSchedule',tab==='mine');
   if(tab==='mine') {renderSchedule();if(!busy) refresh();}
 }
+function canBrowse() {
+  return !expired && !searchBusy && (!busy || (controller && !controller.signal.aborted && !controller.finishing));
+}
+function syncControls() {
+  if(expired && !busy && !searchBusy) {sessionEnded();return;}
+  for(const el of document.querySelectorAll('#filters input,#filters button,#filters select,#pager button,#results button,#results select'))
+    el.disabled=!canBrowse() || el.hasAttribute('data-fixed');
+  $('connect').disabled=busy||searchBusy;
+  $('refresh').disabled=busy;
+}
 function lock(value) {
-  busy=value;
-  if(!value && expired) {sessionEnded();return;}
-  for(const el of document.querySelectorAll('#filters input,#filters button,#filters select,#pager button,#results button,#refresh,#connect'))
-    el.disabled=value || el.hasAttribute('data-fixed');
-  drawQueue();
+  busy=value;syncControls();drawQueue();
+}
+function lockSearch(value) {
+  searchBusy=value;syncControls();
 }
 function drawQueue() {
   $('amount').textContent=items.length;
@@ -140,7 +162,7 @@ function drawQueue() {
     let label=states.get(key);
     if(chosen && !label) label='已在课表';
     if(!chosen && ['已在课表','已选上'].includes(label)) label='待核对';
-    const kind=['已选上','已在课表'].includes(label)?'won':['已满','待重试'].includes(label)?'pending':'';
+    const kind=['已选上','已在课表'].includes(label)?'won':['已满','待重试','等待开放'].includes(label)?'pending':'';
     return '<div class="queued"><div><strong>'+esc(c.kcmc)+'</strong><div class="sub">'+esc([c.jxbmc,c.teaxms].filter(Boolean).join(' · '))+'</div><div class="sub">'+esc(info(c))+'</div>'+
       '<span class="chip '+kind+'">'+esc(label||(Courses.seats(c)===0?'满员候补':'待抢'))+'</span>'+
       (tries?'<span class="tries">已提交 '+tries+' 次</span>':'')+'</div>'+
@@ -149,12 +171,14 @@ function drawQueue() {
   }).join('')||empty('展开课程，加入教学班。满员也可预选。','list');
   $('rounds').innerHTML=[0,1,3,5].map(n=>'<button data-n="'+n+'" class="'+(rounds===n?'on':'')+'" '+(busy?'disabled':'')+'>'+(n?n+' 轮':'持续')+'</button>').join('');
   $('rate').disabled=busy;rateHint();renderMetrics();
-  $('prepareSwap').disabled=busy||!items.length;
-  $('prepareSwap').classList.toggle('ready',!!prepared);
-  $('prepareSwap').textContent=prepared?'已授权 '+prepared.count+' 组 · 查看方案':'预先同意自动换课';
-  $('revokeSwap').hidden=!prepared;
+  $('prepareSwap').disabled=busy||prepared;
+  $('prepareSwap').classList.toggle('ready',prepared);
+  $('prepareSwap').textContent=prepared?(controller?'✓ 本次自动换课已开启':'✓ 已同意本次自动换课'):'同意自动换课';
+  $('revokeSwap').hidden=!prepared||busy;
+  $('armed').hidden=!prepared;
+  $('armed').textContent=prepared?'仅本次任务有效 · 先退后选，可能失去原课':'';
   $('poolProgress').hidden=!currentRound;
-  $('poolProgress').textContent='第 '+currentRound+' 轮'+(controller?'  ·  本轮 '+remaining+' 个教学班':'  ·  本次检查结束');
+  $('poolProgress').textContent=controller?.idle?'持续运行 · 等待新课程':'第 '+currentRound+' 轮'+(controller?'  ·  本轮 '+remaining+' 个教学班':'  ·  本次检查结束');
   $('start').classList.toggle('stop',!!controller);
   $('start').disabled=controller?controller.signal.aborted:(busy||!items.length);
   $('start').innerHTML=controller?icon('stop')+(controller.signal.aborted?'正在停止…':'停止抢课'):icon('play')+(prepared?(demo?'启动已授权模拟':'启动已授权抢课'):(demo?'模拟抢课':'开始抢课'))+(items.length?'（'+items.length+'）':'');
@@ -172,29 +196,30 @@ function drawList() {
       (details?'<div class="details">'+(typeof details==='string'?empty(details,'clock'):details.map((r,k)=>{
         const seats=Courses.seats(r), inList=items.some(item=>Courses.sameClass(item,r));
         const fixed=inList||!Courses.id(r.kcrwdm);
-        return '<div class="entry"><div><strong>'+esc([r.jxbmc||r.kcrwdm,r.teaxms].filter(Boolean).join(' · '))+'</strong><div class="sub">'+esc(r.xqjc||'时间待定')+'</div></div><span class="seats '+(!seats?'full':'')+'">'+(seats===null?'余量未知':seats?'余 '+seats+' / '+esc(r.pkrs):'已满')+'</span><button class="outline" data-add="'+i+','+k+'" '+(fixed?'disabled data-fixed':'')+'>'+(inList?'已预选':fixed?'无标识':icon('plus')+'预选')+'</button></div>';
+        return '<div class="entry"><div><strong>'+esc([r.jxbmc||r.kcrwdm,r.teaxms].filter(Boolean).join(' · '))+'</strong><div class="sub">'+esc(r.xqjc||'时间待定')+'</div></div><span class="seats '+(!seats?'full':'')+'">'+(seats===null?'余量未知':seats?'余 '+seats+' / '+esc(r.pkrs):'已满')+'</span>'+
+          (controller&&!fixed?'<select class="priority" aria-label="加入时的优先级"><option value="3">高优先</option><option selected value="2">中优先</option><option value="1">低优先</option></select>':'')+
+          '<button class="outline" data-add="'+i+','+k+'" '+(fixed?'disabled data-fixed':'')+'>'+(inList?'已预选':fixed?'无标识':icon('plus')+(controller?'加入并抢':'预选'))+'</button></div>';
       }).join('')||empty('没有符合条件的教学班'))+'</div>':'')+'</div>';
   }).join('')||empty('没有找到课程，请尝试调整筛选条件','search');
   const max=Math.ceil(list.length/pageSize);
   $('pager').innerHTML=max<=1?'':'<button data-page="-1" '+(!page?'data-fixed disabled':'')+'>上一页</button>'+(page+1)+' / '+max+'<button data-page="1" '+(page+1===max?'data-fixed disabled':'')+'>下一页</button>';
 }
 function resetQueue(next) {
-  invalidatePlan();
+  for(const old of items) if(![...next,...selected].some(c=>Courses.sameClass(old,c))) priorities.delete(Priority.key(old));
   items=next;currentRound=0;
-  for(const key of priorities.keys()) if(![...items,...selected].some(c=>Priority.key(c)===key)) priorities.delete(key);
   for(const map of [states,attempts]) for(const key of map.keys()) if(!items.some(c=>Courses.id(c.kcrwdm)===key)) map.delete(key);
-  status();drawQueue();drawList();
+  persistPool();status();drawQueue();if(!searchBusy) drawList();
   if(active==='mine') renderSchedule();
 }
 function poolButtons() {
   $('pools').innerHTML=[['','全部'],...Courses.pools].map(([key,name])=>'<button type="button" data-pool="'+key+'" class="'+(key===pool?'on':'')+'">'+name+'</button>').join('');
 }
 async function search(first=false) {
-  if(busy) return;
+  if(!canBrowse()) return;
   filters={kcxx:$('keyword').value.trim(),xq:$('day').value,nd:'',zydm:'',hasme:$('free').checked?'1':'0'};
   list=[];page=0;expanded.clear();poolButtons();
   $('pager').innerHTML='';$('total').textContent='';
-  $('results').innerHTML=empty('正在查询课程…','clock');lock(true);
+  $('results').innerHTML=empty('正在查询课程…','clock');lockSearch(true);
   try {
     if(demo) {
       list=demo.search(pool,filters);
@@ -202,7 +227,7 @@ async function search(first=false) {
     } else {
       const seen=new Set();
       for(const p of pool?[pool]:Courses.pools.keys()) {
-        const rows=await Courses.pages(call,'hzkc',p,filters);
+        const rows=await Courses.pages(browse,'hzkc',p,filters);
         for(const c of rows) {
           const key=p+'|'+Courses.id(c.kcptdm);
           if(!Courses.id(c.kcptdm)||!Courses.id(c.kcmc)) throw Error('课程信息不完整，请重新查询');
@@ -212,93 +237,109 @@ async function search(first=false) {
     }
     drawList();
   } catch(e) {list=[];$('results').innerHTML=empty(e.message,'refresh');log('查询失败 · '+e.message);}
-  finally {lock(false);}
+  finally {lockSearch(false);}
 }
 async function showDetail(i) {
   if(expanded.has(i)) {expanded.delete(i);drawList();return;}
-  expanded.set(i,'正在加载教学班…');drawList();lock(true);
+  expanded.set(i,'正在加载教学班…');drawList();lockSearch(true);
   try {
-    let rows=await Courses.detail(call,list[i]);
+    let rows=await Courses.detail(browse,list[i]);
     if(filters.hasme==='1') rows=rows.filter(c=>Courses.seats(c)>0);
     if(demo && filters.xq) rows=rows.filter(c=>c.xqjc.includes('周'+' 一二三四五六日'[filters.xq]));
     expanded.set(i,rows);
   } catch(e) {expanded.set(i,e.message);log(e.message);}
-  finally {drawList();lock(false);}
+  finally {drawList();lockSearch(false);}
 }
-function resetMode(session,term='') {
-  invalidatePlan();
+function resetMode(session,term='',result={}) {
+  prepared=false;
+  if($('modal').open) $('modal').close('back');
   $('message').replaceChildren();$('armed').hidden=true;$('armed').replaceChildren();
   demo=session;logs=[];states.clear();items=demo?demo.items:[];pool='';rounds=0;selected=[];list=[];expanded.clear();
-  currentRound=0;attempts.clear();priorities.clear();resetSchedule();
+  currentRound=0;attempts.clear();priorities.clear();resetSchedule();loadPool(result);
   $('mode').classList.toggle('live',!demo);
   $('mode').textContent=demo?'离线演示':'教务已登录';
   $('connect').innerHTML=icon('link')+(demo?'登录教务':'退出登录');
   $('intro').textContent=demo?'当前使用模拟课程，可体验完整选课流程，不会影响真实课表。':(term?term+' · ':'')+'已连接学校教务系统。确认选课后将提交真实申请。';
+  if(result.manualOwner) $('intro').textContent+=' 预选池按填写的学号保存，请确认与校方账号一致。';
   $('filters').reset();status();switchTab('search');$('schedule').replaceChildren();
-  log(demo?'已进入离线演示，所有操作只影响模拟数据':'教务连接已验证，预选池已重置');
+  log(demo?'已进入离线演示，所有操作只影响模拟数据':'教务连接已验证，已恢复 '+items.length+' 个预选教学班');
   if(demo) {lock(false);search(true);}
   else {
     poolButtons();drawQueue();$('pager').replaceChildren();$('total').textContent='';
     $('results').innerHTML=empty('选择课程池或输入关键词，点击查询','search');
   }
 }
-async function start(advance=false) {
-  if(controller) {
-    controller.abort();drawQueue();status('正在停止，已发出的请求仍需核对结果。');return;
+async function approveSwap() {
+  if(busy||prepared) return;
+  const consent=await ask(demo?'同意本次模拟自动换课？':'同意本次自动换课？',
+    '高优先级新课有余量时，会先退掉与它冲突的低优先级原课，再申请新课。名额无法锁定，可能退课后新课没选上，原课也无法恢复。授权包括运行中加入的课程，仅对下一次任务有效，换课时不再询问。',
+    '我已知晓风险，同意自动换课',[],true);
+  if(!consent||expired||$('signIn').open) return;
+  prepared=true;status('点击启动后执行，启动前可撤销授权。');drawQueue();
+}
+async function waitForNew(signal) {
+  const task=controller;
+  task.idle=true;
+  const note='暂无待尝试课程。点击「加入并抢」即可继续，已选课程不会重复提交。';
+  status(note);log(note);drawQueue();syncLabel();
+  try {
+    if(prepared && !demo && !expired) await remote('clearSwaps');
+    while(!signal.aborted && !task.inbox.length) {
+      await new Promise(resolve=>{
+        const timer=setTimeout(wake,30000);
+        function wake() {
+          clearTimeout(timer);
+          signal.removeEventListener('abort',wake);
+          task.wake=null;
+          resolve();
+        }
+        task.wake=wake;
+        signal.addEventListener('abort',wake,{once:true});
+      });
+      if(signal.aborted || task.inbox.length || active!=='mine' || document.hidden) continue;
+      try {
+        const rows=await Courses.selected(call,()=>signal.aborted);
+        if(!signal.aborted) {acceptSchedule(rows);drawQueue();}
+      } catch(e) {
+        if(/限流|频繁|请求过多|HTTP 429|登录失效/.test(e.message)) throw e;
+        syncError=true;syncLabel();log('课表同步失败 · '+e.message);
+      }
+    }
+  } finally {
+    task.idle=false;syncLabel();
   }
-  if(busy||!items.length) return;
+}
+async function start() {
+  if(controller) {
+    controller.abort();syncControls();drawQueue();status('正在停止，已发出的请求仍需核对结果。');return;
+  }
+  if(busy||expired||!items.length) return;
   const rate=$('rate').valueAsNumber;
   if(!$('rate').reportValidity()) {rateHint();return;}
-  const hadPlan=!!prepared;
-  if(advance||priorities.size||prepared) {
-    await refresh();
-    if(syncError||$('signIn').open) {invalidatePlan();drawQueue();toast('无法核实最新课表，本次未启动');return;}
-    if(hadPlan&&!prepared) {status('课表变化已取消授权，本次未启动。请重新核对。');return;}
-  }
-  const pairs=Priority.plans(items,selected,priorities);
+  const autoSwap=prepared;
   const ordered=[...items].sort((a,b)=>levelOf(b)-levelOf(a));
-  const mode=rounds?'最多检查 '+rounds+' 轮。':'持续检查，直到选上、手动停止或遇到无法继续的情况。';
-  const summary=(demo?'仅使用模拟数据。':'将向教务系统提交真实申请。')+mode+'全池每秒最多尝试 '+rate+' 次。'+(rounds!==1?'满员或临时失败会自动重试。':'');
-  if(prepared && prepared.key!==planKey(pairs)) {
-    invalidatePlan();drawQueue();status('课表或方案已变化，授权失效。请重新核对，本次未启动。');return;
-  }
-  if(advance) {
-    if(!pairs.length) {
-      switchTab('mine');
-      status('没有可授权的换课组合。请点击课表中冲突的课程，把目标课优先级调高。');
-      return;
+  const mode=rounds?'最多检查 '+rounds+' 轮。':'持续运行，全部选完也会等待新课，点击停止可结束任务。';
+  const summary=(demo?'仅使用模拟数据。':'将向教务系统提交真实申请。')+mode+'全池每秒最多尝试 '+rate+' 次。'+(rounds!==1?'未到选课时间、满员或普通失败时按优先级重试。':'');
+  if(!autoSwap && !await ask(demo?'模拟抢课':'提交真实选课申请',summary+
+    '未开启自动换课，时间冲突时保留原课。运行中点击「加入并抢」的课程也会自动申请。',demo?'开始模拟':'确认提交',ordered)) return;
+  if(expired||$('signIn').open||busy) return;
+  controller=new AbortController();controller.inbox=[];
+  states.clear();attempts.clear();currentRound=checks=0;checkTimes=[];startedAt=performance.now();
+  if(!searchBusy) drawList();
+  lock(true);syncLabel();
+  async function submit(op,pool,data) {
+    if(op==='cancel') {
+      if(!autoSwap||controller.signal.aborted) throw Error('本次未允许退课');
+      if(!demo) await remote('allowSwap',pool,data);
+      if(controller.signal.aborted) throw Error('已停止，未发出退课请求');
     }
-    const consent=await ask(demo?'预先授权模拟换课':'预先授权自动换课',summary+
-      '同意后暂不执行。下次点击启动将直接申请以下全部预选课，并自动执行已授权换课。',prepared?'保留授权':'同意 '+pairs.length+' 组换课',ordered,pairs,true);
-    if(!consent) return;
-    prepared={key:planKey(pairs),count:pairs.length};
-    $('armed').hidden=false;$('armed').textContent='待启动 · '+pairs.map(p=>'退「'+p.low.kcmc+'」选「'+p.high.kcmc+'」').join('，');
-    status('已预先同意。点击启动后直接执行，运行中不再询问。');
-    drawQueue();return;
+    return call(op,pool,data);
   }
-  let approved;
-  if(prepared) {
-    approved=pairs;
-    invalidatePlan();
-  } else {
-    if(!await ask(demo?'模拟抢课':'提交真实选课申请',summary+
-      (pairs.length?'请在下方核对换课组合。':'未授权换课，时间冲突时保留原课。'),demo?'开始模拟':'确认提交',ordered,pairs)) return;
-    approved=[...$('modal').querySelectorAll('[data-grant]:checked')].map(el=>pairs[+el.dataset.grant]);
-  }
-  $('armed').hidden=!approved.length;
-  $('armed').textContent=(demo?'模拟换课':'本次允许自动换课')+' · '+approved.map(p=>'退「'+p.low.kcmc+'」选「'+p.high.kcmc+'」').join('，');
-  controller=new AbortController();states.clear();attempts.clear();currentRound=checks=0;checkTimes=[];startedAt=performance.now();lock(true);syncLabel();
   const meter=setInterval(renderMetrics,1000);
   let failed=false;
   try {
-    if(!demo && approved.length) {
-      await remote('clearSwaps');
-      for(const {low,high} of approved) {
-        if(controller.signal.aborted) break;
-        await remote('allowSwap',low.pool,{kcrwdm:Priority.key(low),kcmc:low.kcmc,jxbdm:String(low.jxbdm??''),target:Priority.key(high)});
-      }
-    }
-    await Courses.run({items,rounds,rate,priorities,approved,call,signal:controller.signal,onSchedule:acceptSchedule,
+    await Courses.run({items,rounds,rate,priorities,autoSwap,call:submit,signal:controller.signal,onSchedule:acceptSchedule,
+      waitForNew,takeNew:()=>controller.inbox.splice(0),
       onAttempt(){checks++;checkTimes.push(performance.now());},
       onRound(n,count){currentRound=n;remaining=count;},update(c,label,msg) {
       if(c) {
@@ -307,48 +348,65 @@ async function start(advance=false) {
         if(label==='提交中') attempts.set(key,(attempts.get(key)||0)+1);
       }
       const detail=(c?c.kcmc+' · ':'')+msg;
-      if(!['查询中','已满'].includes(label)||currentRound===1||currentRound%30===0) log(detail);
+      if(!['查询中','已满','提交中','待重试','等待开放'].includes(label)||currentRound===1||currentRound%30===0||
+         (c && (attempts.get(Priority.key(c))||0)===1 && label!=='查询中')) log(detail);
       status(detail);drawQueue();
     }});
   } catch(e) {
     failed=true;const msg='已停止 · '+e.message;log(msg);status(msg);
   } finally {
     clearInterval(meter);
-    $('armed').hidden=true;
-    if(!demo && approved.length && !expired) await remote('clearSwaps').catch(()=>{expired=true;});
+    controller.finishing=true;syncControls();
+    if(!demo && autoSwap && !expired) await remote('clearSwaps').catch(()=>{expired=true;});
     const stopped=controller.signal.aborted;
     for(const c of items) {
       const key=Courses.id(c.kcrwdm);
-      if(!states.has(key)||states.get(key)==='查询中') states.set(key,'未提交');
+      if(!states.has(key)||['查询中','下一轮加入','核对中'].includes(states.get(key))) states.set(key,'未提交');
+      if(stopped && ['待重试','等待开放'].includes(states.get(key))) states.set(key,'已停止');
     }
     if(!failed) {
       const count=val=>[...states.values()].filter(s=>s===val).length;
       const msg=(demo?'模拟':'选课')+(stopped?'已停止':'结束')+' · 新选 '+count('已选上')+' 门，跳过 '+count('已跳过')+' 门。详见操作记录。';
       log(msg);status(msg);
     }
-    controller=null;expanded.clear();drawList();lock(false);syncLabel();
+    controller=null;prepared=false;if(!searchBusy) drawList();lock(false);syncLabel();
     if(active==='mine' && !$('signIn').open) refresh();
   }
 }
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.onclick=()=>switchTab(btn.dataset.tab));
 [...'一二三四五六日'].forEach((s,i)=>$('day').add(new Option('周'+s,String(i+1))));
 $('start').onclick=()=>start();
-$('prepareSwap').onclick=()=>start(true);
-$('revokeSwap').onclick=()=>{if(!busy){invalidatePlan();status('已撤销换课授权。');drawQueue();}};
+$('prepareSwap').onclick=approveSwap;
+$('revokeSwap').onclick=()=>{if(!busy){prepared=false;status('已撤销换课授权。');drawQueue();}};
 $('openPlan').onclick=()=>{switchTab('mine');window.scrollTo(0,0);};
 $('items').onchange=e=>{
   if(e.target.dataset.rank!==undefined) setPriority(items[+e.target.dataset.rank],+e.target.value);
 };
 $('filters').onsubmit=e=>{e.preventDefault();search();};
-$('pools').onclick=e=>{const b=e.target.closest('button');if(b&&!busy){pool=b.dataset.pool;search();}};
+$('pools').onclick=e=>{const b=e.target.closest('button');if(b&&canBrowse()){pool=b.dataset.pool;search();}};
 $('results').onclick=e=>{
   const b=e.target.closest('button');
-  if(busy||!b||b.disabled) return;
+  if(!canBrowse()||!b||b.disabled) return;
   if(b.dataset.detail!==undefined) return showDetail(+b.dataset.detail);
   if(b.dataset.add) {
     const [i,k]=b.dataset.add.split(',').map(Number), item=expanded.get(i)[k];
     try {
-      Courses.validate([...items,item]);resetQueue([...items,{...item}]);toast('已加入预选池 · '+item.kcmc);
+      Courses.validate([...items,item]);
+      const course={...item};
+      if(controller) {
+        const level=Number(b.parentElement.querySelector('select')?.value||2);
+        priorities.set(Priority.key(course),level);
+        items=[...items,course];
+        controller.inbox.push({course,level});
+        controller.wake?.();
+        states.set(Priority.key(course),'下一轮加入');
+        persistPool();drawQueue();drawList();
+        if(active==='mine') renderSchedule();
+        log(item.kcmc+' · 已加入当前任务，下一轮开始检查');
+        toast('已加入当前任务 · '+item.kcmc);
+      } else {
+        resetQueue([...items,course]);toast('已加入预选池 · '+item.kcmc);
+      }
     } catch(err) {toast(err.message);}
   }
 };
@@ -366,5 +424,5 @@ $('items').onclick=e=>{
   if(b&&!busy) resetQueue(items.filter((_,i)=>i!==+b.dataset.remove));
 };
 $('clear').onclick=async()=>{if(!busy&&await ask('清空预选池','只移除待选项，已选课程不受影响。','清空预选池')) resetQueue([]);};
-$('rounds').onclick=e=>{if(!busy&&e.target.dataset.n){invalidatePlan();rounds=+e.target.dataset.n;drawQueue();}};
-$('pager').onclick=e=>{if(!busy&&e.target.dataset.page){page+=+e.target.dataset.page;drawList();$('search').scrollIntoView();}};
+$('rounds').onclick=e=>{if(!busy&&e.target.dataset.n){rounds=+e.target.dataset.n;drawQueue();}};
+$('pager').onclick=e=>{if(canBrowse()&&e.target.dataset.page){page+=+e.target.dataset.page;drawList();$('search').scrollIntoView();}};

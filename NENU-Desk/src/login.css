@@ -14,11 +14,18 @@ body:has(#signIn[open],#terms[open]){overflow:hidden}
 .rememberRow,.consentRow{justify-content:space-between;margin-bottom:13px}
 .rememberRow #forget{color:var(--blue)}
 #accountBox{font-size:12px;line-height:1.65;color:var(--muted);margin-bottom:16px}
-#account{width:100%;border:1px solid #d5daea;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:8px;color:#283451}
-#prepareSwap,#revokeSwap{font-size:13px;color:var(--blue);padding:3px 0}
-#revokeSwap{color:#aa472d}
-#prepareSwap.ready{color:#067662}
-.consentRow:has(#prepareSwap:disabled){display:none}
+#account,#password{width:100%;border:1px solid #d5daea;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:8px;color:#283451}
+#accountBox .rememberRow{margin:5px 0 10px;font-size:14px}
+#prepareSwap{flex:1;min-height:42px;border:1px solid #d77e1a;background:#fff3df;color:#8f4107;border-radius:10px;font-size:15px;font-weight:700}
+#prepareSwap:not(:disabled):hover{background:#ffe5bd}
+#prepareSwap.ready{background:#166956;color:white;border-color:#166956}
+#prepareSwap.ready:disabled{opacity:1}
+#revokeSwap{color:#a93920;font-weight:600}
+.consentRow{margin:12px 0 9px;gap:10px}
+#storageNote{color:#93380e;font-size:13px;line-height:1.55;padding:10px;background:#fff3df;border-radius:8px}
+#modal.risk h2{color:#a93f19}
+#modal.risk p{font-size:15px;line-height:1.85;color:#553826}
+#modal.risk #yes{background:#aa4618}
 #signIn[open]{display:grid;grid-template-columns:51% 49%;width:min(944px,92vw);border-radius:24px;box-shadow:0 26px 72px #2a39721c;padding:0;max-height:94vh}
 .signPanel,.signVisual{display:flex;flex-direction:column;justify-content:center}
 .signVisual{position:relative;overflow:hidden;background:linear-gradient(150deg,#e4e7ff,#eff5ff 65%,#e1eaff);padding:40px;justify-content:flex-start;min-height:496px}

@@ -39,19 +39,22 @@
   <div class="signPanel">
     <div class="schoolTag"><i data-icon="shield"></i>东北师范大学</div>
     <h2 id="signTitle">登录选课助手</h2>
-    <p>使用学校统一身份认证登录。验证通过后，将自动进入选课工作台。</p>
-    <div class="rememberRow">
-      <label class="check"><input type="checkbox" id="remember">在本机记住账号</label>
-      <button id="forget" class="text" hidden>忘记账号</button>
-    </div>
-    <div id="accountBox" hidden>
-      <input type="text" id="account" autocomplete="off" maxlength="80" placeholder="统一认证账号（可选，自动填入）" aria-label="统一认证账号">
-      <div>仅限私人设备。登录状态可能保留，是否保存密码由浏览器另行询问。</div>
+    <p>输入统一认证账号，用于区分本机预选池。</p>
+    <div id="accountBox">
+      <input type="text" id="account" autocomplete="off" maxlength="80" placeholder="统一认证账号（学号）" aria-label="统一认证账号">
+      <div class="rememberRow">
+        <label class="check"><input type="checkbox" id="remember">在本机保存账号和密码</label>
+        <button id="forget" class="text" hidden>忘记账号</button>
+      </div>
+      <div id="passwordBox" hidden>
+        <input type="password" id="password" autocomplete="off" maxlength="512" placeholder="密码（可选，留空仅记账号）" aria-label="统一认证密码">
+        仅限私人电脑。认证成功后使用当前 Windows 用户加密保存。
+      </div>
     </div>
     <div id="authNotice" role="status" hidden></div>
     <button id="sso" class="solid wide"><i data-icon="link"></i>统一身份认证登录</button>
     <button id="offline" class="outline wide">体验离线演示</button>
-    <div class="privacy">密码和验证码仅在学校页面填写。<br>取消勾选可使用临时登录窗口。</div>
+    <div class="privacy">请在校方页面核对账号，完成登录和验证码验证。<br>预选池按账号和学期自动保存到本机。</div>
   </div>
 </dialog>
 <header><div class="wrap bar">
@@ -125,6 +128,7 @@
     </div>
     <aside><section class="queue">
       <div class="sectionhead"><h2><i data-icon="list"></i>预选池 <b id="amount"></b></h2><button class="text" id="clear">清空</button></div>
+      <div id="storageNote" role="status" hidden></div>
       <div id="armed" role="status" hidden></div>
       <div id="items"></div>
       <div class="options">
@@ -134,11 +138,11 @@
         <div id="poolProgress" hidden></div>
         <div id="metrics" hidden></div>
         <div id="status" role="status" hidden></div>
-        <div class="consentRow"><button id="prepareSwap">预先同意自动换课</button><button id="revokeSwap" hidden>撤销</button></div>
+        <div class="consentRow"><button id="prepareSwap">同意自动换课</button><button id="revokeSwap" hidden>撤销</button></div>
         <button class="solid wide" id="start"></button>
       </div>
     </section>
-    <div class="protect"><i data-icon="shield"></i><div><strong>优先级与换课</strong><p>在课表里设置高低优先级，提前同意后，目标课有余量时自动换课。未授权或同级时保留原课。</p><button id="openPlan">查看课表与预选 →</button></div></div>
+    <div class="protect"><i data-icon="shield"></i><div><strong>优先级与换课</strong><p>在课表里设置高低优先级，授权仅对一次任务有效，目标课有余量时自动换课。未授权或同级时保留原课。</p><button id="openPlan">查看课表与预选 →</button></div></div>
     </aside>
   </div>
 </main>

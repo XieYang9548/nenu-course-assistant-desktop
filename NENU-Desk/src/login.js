@@ -2,15 +2,20 @@
 const signIn=$('signIn'), campus=document.querySelector('main .campus');
 const terms=$('terms');
 let accepted=false;
+let savedPasswordFor='';
 function showAccountBox() {
-  $('accountBox').hidden=!$('remember').checked;
-  if($('remember').checked) $('forget').hidden=false;
+  $('passwordBox').hidden=!$('remember').checked;
+  if(!$('remember').checked) $('password').value='';
+  $('password').placeholder=savedPasswordFor && savedPasswordFor===$('account').value.trim()
+    ?'已保存密码 · 留空沿用，输入可更新':'密码（可选，留空仅记账号）';
 }
+$('account').oninput=()=>{$('password').value='';showAccountBox();};
 $('remember').onchange=showAccountBox;
 async function loadAccount() {
   if(!host) return;
   try {
     const prefs=await remote('account');
+    savedPasswordFor=prefs.hasPassword?prefs.account:'';
     $('account').value=prefs.account||'';
     $('remember').checked=!!prefs.remember;
     $('forget').hidden=!prefs.remember;
@@ -21,10 +26,10 @@ async function loadAccount() {
 }
 $('forget').onclick=async()=>{
   if(busy||!host) return;
-  if(!await ask('忘记本机账号','清除本助手内保存的教务账号、登录状态和浏览器自动填充数据。其他浏览器不受影响。','确认清除')) return;
+  if(!await ask('忘记本机账号','清除本助手保存的账号、密码和登录状态。各账号的预选池会保留。','确认清除')) return;
   setSigning(true);
   try {
-    await remote('forget');
+    await remote('forget');savedPasswordFor='';
     $('remember').checked=false;$('account').value='';$('forget').hidden=true;
     showAccountBox();notice('已清除本机记住的账号和登录信息。');
   } catch(e) {notice('清除失败，请重试。'+e.message);}
@@ -32,7 +37,7 @@ $('forget').onclick=async()=>{
 };
 function setSigning(value) {
   lock(value);
-  for(const id of ['remember','account','forget','offline','sso']) $(id).disabled=value;
+  for(const id of ['remember','account','password','forget','offline','sso']) $(id).disabled=value;
 }
 terms.oncancel=e=>e.preventDefault();
 $('readTerms').onchange=()=>{$('acceptTerms').disabled=!$('readTerms').checked;};
@@ -76,30 +81,39 @@ function sessionEnded() {
 }
 async function signInToSchool() {
   if(!accepted||busy) return;
+  const account=$('account').value.trim();
+  if(host&&!account) {notice('请输入学号，用于保存和恢复对应的预选池。');$('account').focus();return;}
   setSigning(true);
   const remember=$('remember').checked;
   notice('请在学校窗口完成认证。关闭该窗口可取消登录。');
   try {
-    const result=await remote('login','',{remember:remember?'1':'0',account:remember?$('account').value.trim():''});
+    const login=remote('login','',{remember:remember?'1':'0',account,password:remember?$('password').value:''});
+    $('password').value='';
+    const result=await login;
     if(typeof result?.term!=='string') throw Error('未收到有效的登录结果，请重试。');
-    resetMode(null,result.term);
+    resetMode(null,result.term,result);
+    if(result.saved) savedPasswordFor=result.hasPassword?account:'';
+    if(!remember || result.mismatch) $('account').value='';
+    showAccountBox();
     enterDesk();
     if(result.saved) $('forget').hidden=false;
-    toast(remember&&!result.saved?'已登录，账号偏好保存失败':'教务登录成功');
+    toast(result.mismatch?'学号与填写的账号不同，已按教务学号加载，未保存新密码':remember&&!result.saved?'已登录，登录配置保存失败':items.length?'已恢复 '+items.length+' 个预选教学班':'教务登录成功');
   } catch(e) {
     if(remember && host) $('forget').hidden=false;
     notice(e.message);
   } finally {
     setSigning(false);
+    if(!demo && items.length && !signIn.open) refresh();
   }
 }
-$('offline').onclick=enterDesk;
+$('offline').onclick=()=>{$('password').value='';enterDesk();};
 $('sso').onclick=signInToSchool;
 signIn.oncancel=e=>e.preventDefault();
 $('connect').onclick=async()=>{
-  if(busy) return;
+  if(busy||searchBusy) return;
   if(demo) {openSignIn('登录成功后将清空演示数据。');return;}
-  if(!await ask('退出教务登录','退出后将清空预选池和操作记录，已选课程不受影响。','退出登录')) return;
+  await poolSave;
+  if(!await ask('退出教务登录',!$('storageNote').hidden?'本次预选池可能尚未保存，退出后可能丢失变更。':'本机预选池会保留。退出将清除操作记录和换课授权，已选课程不受影响。','退出登录')) return;
   lock(true);
   try {
     await remote('logout');

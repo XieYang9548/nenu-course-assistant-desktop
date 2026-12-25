@@ -38,7 +38,7 @@ const Priority=(()=>{
     return pairs;
   }
 
-  // A checked pair is valid for one run and one exact pair of teaching tasks.
+  // Always recheck both teaching tasks and seat availability before a withdrawal.
   async function exchange({pair,target,levels,api,call,signal,update,onSchedule}) {
     const reject=msg=>{update(target,'已跳过',msg);return {skip:true};};
     const stop=()=>signal.aborted;
@@ -102,7 +102,9 @@ const Priority=(()=>{
     } catch(e) {
       const msg=stage+'异常：'+e.message+'。'+(removed?'原课可能已失去，':'')+'请立即核对「'+old.kcmc+'」和「'+target.kcmc+'」。';
       update(target,'待核对',msg);
-      throw Error(msg);
+      const failure=Error(msg);
+      failure.afterWrite=true;
+      throw failure;
     }
   }
   return {names,key,rank,conflict,overlaps,compatible,plans,exchange};

@@ -14,11 +14,10 @@ function syncLabel() {
   $('syncState').textContent=syncError?(last?'同步失败，保留 '+last+' 的课表':'课表读取失败，请稍后刷新'):
     (last?'上次同步 '+last:'正在同步课表…');
   $('syncState').classList.toggle('stale',syncError);
-  $('syncMode').textContent=(demo?'模拟数据  ·  ':'')+(controller?'抢课中，选上即更新':'每 30 秒自动刷新');
+  $('syncMode').textContent=(demo?'模拟数据  ·  ':'')+(controller?.idle?'持续运行，等待新课':controller?'抢课中，选上即更新':'每 30 秒自动刷新');
 }
 function acceptSchedule(rows) {
   selected=rows;
-  if(prepared && prepared.key!==planKey(Priority.plans(items,selected,priorities))) {invalidatePlan();drawQueue();}
   syncTime=new Date();syncError=false;nextSync=Date.now()+30000;
   if(active==='mine') renderSchedule();
 }
@@ -111,11 +110,11 @@ $('schedule').onclick=e=>{
   const related=planned.filter((c,i)=>!indices.includes(i)&&records.some(r=>Priority.conflict(r,c)));
   const courses=[...records,...related];
   const clash=courses.some((a,i)=>courses.slice(i+1).some(b=>Priority.conflict(a,b)));
-  $('courseBody').innerHTML=(clash?'<div class="clashHelp">上课时间重叠。为目标预选课设置更高优先级，再在开始抢课时勾选具体换课组合。</div>':'')+
+  $('courseBody').innerHTML=(clash?'<div class="clashHelp">上课时间重叠。为目标预选课设置更高优先级，再点击「同意自动换课」。</div>':'')+
     courses.map((c,i)=>'<div class="detailHead"><span class="tag '+cardType(c)+'">'+stateText(c)+'</span><h2>'+esc(c.kcmc)+'</h2>'+prioritySelect(c,'data-level="'+i+'"')+'</div><dl>'+
     [['教学班',c.jxbmc],['教师',c.teaxms],['上课时间',timeOf(c)],['周次',c.zcsm||c.zcmc||c.skzc],['上课地点',roomOf(c)],['课程编号',c.kcbh],['学分',c.xf],['任务码',c.kcrwdm]]
       .filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>').join('')+
-    '<p class="detailNote">'+(busy?'当前正在运行，结束后可调整优先级。':'设置立即生效，仅本次登录有效。调优先级本身不会退课。')+'</p>';
+    '<p class="detailNote">'+(busy?'当前正在运行，结束后可调整优先级。':'设置立即生效，随预选池保存。调优先级本身不会退课。')+'</p>';
   $('courseBody').onchange=e=>{
     if(e.target.dataset.level!==undefined) setPriority(courses[+e.target.dataset.level],+e.target.value);
   };
