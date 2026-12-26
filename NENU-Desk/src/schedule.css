@@ -14,7 +14,7 @@
 #metrics{border-radius:0 0 8px 8px;margin-bottom:8px;font-weight:400}
 #roundHint{margin:9px 0 12px}
 #status{max-height:68px;overflow:auto}
-#items{max-height:clamp(148px,37vh,330px)}
+#items{max-height:clamp(148px,42vh,390px)}
 .showSchedule .hero{display:none}
 .showSchedule .layout{margin-top:22px}
 .showSchedule .primary{min-width:0}

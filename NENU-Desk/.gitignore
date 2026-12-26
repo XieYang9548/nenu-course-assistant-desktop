@@ -1,0 +1,8 @@
+/.build/
+/NENU-Desk.exe
+/NENU-Desk-win64.zip
+/*.bak
+/data/
+*.dat
+/.review/*
+!/.review/grab-core.js

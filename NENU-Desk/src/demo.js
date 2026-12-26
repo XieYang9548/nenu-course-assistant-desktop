@@ -10,11 +10,16 @@ function demoSession() {
     ['HIS206','中国古代史','历史文化学院','02',3,'林然','周五 1-2 节',30,40],
     ['EDU105','教育学原理','教育学部','02',3,'刘安','周三 7-8 节',40,55],
     ['PH201','大学物理','物理学院','02',3,'金平','周三 1-2 节',28,50],
+    ['PE004','体育4','体育学院','08',1,'张老师','周二 7-8 节',29,30],
   ];
   const courses=records.map(([kcbh,kcmc,kkyxmc,pool,xf])=>({pool,kcbh,kcmc,kkyxmc,xf,kcptdm:kcbh+'-demo'}));
   const classes=records.map((r,i)=>({...courses[i],kcrwdm:'demo'+i,jxbmc:'01 班',teaxms:r[5],xqjc:r[6],jxbrs:r[7],pkrs:r[8]}));
-  classes.push({...classes[0],jxbmc:'02 班',teaxms:'王悦',kcrwdm:'demo10',jxbrs:42,xqjc:'周二 5-6 节'});
-  const rooms=['信息楼 302','传媒楼 101','数学楼 203','外语楼 405','逸夫楼 206','体育馆','地理楼 305','文科楼 307','田家炳楼 102','物理楼 201','信息楼 305'];
+  classes.push({...classes[0],jxbmc:'02 班',teaxms:'王悦',kcrwdm:'python-02',jxbrs:42,xqjc:'周二 5-6 节'});
+  const sports=classes.find(c=>c.kcbh==='PE004');
+  sports.jxbmc='羽毛球 01 班';
+  classes.push({...sports,jxbmc:'网球 02 班',teaxms:'李老师',kcrwdm:'pe4-02',jxbrs:30,xqjc:'周四 7-8 节'},
+    {...sports,jxbmc:'排球 03 班',teaxms:'王老师',kcrwdm:'pe4-03',jxbrs:26,xqjc:'周一 5-6 节'});
+  const rooms=['信息楼 302','传媒楼 101','数学楼 203','外语楼 405','逸夫楼 206','体育馆','地理楼 305','文科楼 307','田家炳楼 102','物理楼 201','体育馆','信息楼 305','网球场','排球馆'];
   classes.forEach((c,i)=>{c.jxcdmcs=rooms[i];c.zcsm='1-16周';});
   const selected=[classes[8],classes[9],
     {...classes[9],kcmc:'中国近现代史纲要',kcbh:'HIS102',kcptdm:'h2',kcrwdm:'h2',teaxms:'魏宁',xqjc:'周一 1-2 节',jxcdmcs:'文科楼 302',xf:2},

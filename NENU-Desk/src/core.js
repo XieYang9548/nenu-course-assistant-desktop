@@ -6,6 +6,10 @@ const Courses = (() => {
   const equal = (a,b) => !!id(a) && id(a) === id(b);
   const sameClass = (a,b) => equal(a.kcrwdm,b.kcrwdm);
   const sameCourse = (a,b) => sameClass(a,b) || equal(a.kcbh,b.kcbh) || equal(a.kcptdm,b.kcptdm);
+  // Some selected-list responses only include the teaching task ID.
+  function matchesCourse(row,course,candidates) {
+    return sameCourse(row,course) || candidates.some(x=>sameClass(x,row) && sameCourse(x,course));
+  }
   const count = n => /^\d+$/.test(id(n)) && Number.isSafeInteger(Number(n)) ? Number(n) : null;
   function seats(row) {
     const max=count(row.pkrs), used=count(row.jxbrs);
@@ -57,15 +61,19 @@ const Courses = (() => {
     }
     throw Error('返回课程过多，请缩小查询范围');
   }
-  async function selected(call,stopped=()=>false) {
-    const list=[];
-    for(const pool of pools.keys()) {
-      if(stopped()) break;
-      const rows=await pages(call,'yxkc',pool,{},stopped);
-      for(const row of rows) {
+  async function selected(call,stopped=()=>false,review=false) {
+    const list=[],sources=[...pools.keys()],width=review?2:1;
+    for(let i=0;i<sources.length;i+=width) {
+      if(stopped()) return [];
+      const batch=sources.slice(i,i+width);
+      // Drain both reads before returning an error, so no write can race a late response.
+      const results=await Promise.allSettled(batch.map(pool=>pages(call,'yxkc',pool,{},stopped)));
+      const failed=results.find(r=>r.status==='rejected');
+      if(failed) throw failed.reason;
+      for(const row of results.flatMap(r=>r.value)) {
         if(!id(row.kcrwdm)) throw Error('已选记录缺少教学班标识，请到教务系统核对');
         const known=list.find(x=>sameClass(x,row));
-        const origin=pools.has(id(row.xklxdm))?id(row.xklxdm):pool;
+        const origin=pools.has(id(row.xklxdm))?id(row.xklxdm):row.pool;
         if(!known) list.push({...row,pool:origin});
         else if(known.pool!==origin || !preference.compatible(known,{...row,pool:origin})) known.ambiguousPool=true;
       }
@@ -84,7 +92,7 @@ const Courses = (() => {
     if(!items.length) throw Error('请先加入教学班');
     items.forEach((c,i)=>{
       if(!pools.has(c.pool)||!id(c.kcrwdm)||!id(c.kcmc)||!id(c.kcptdm)) throw Error('教学班信息不完整');
-      if(items.slice(0,i).some(x=>sameCourse(x,c))) throw Error('每门课程只能选择一个教学班');
+      if(items.slice(0,i).some(x=>sameClass(x,c))) throw Error('该教学班已在预选池中');
     });
   }
   function wait(ms,signal) {
@@ -105,12 +113,20 @@ const Courses = (() => {
     const rank=c=>preference.rank(c,levels);
     const order=(a,b)=>rank(b)-rank(a);
     const included=items.map(c=>({...c}));
+    const related=(row,c)=>matchesCourse(row,c,included);
+    // The same one-run consent covers alternate sections in the pool, even on different days.
+    const canSwitch=(row,c)=>autoSwap && !sameClass(row,c) && rank(c)>rank(row)
+      && included.some(x=>sameClass(x,row) && x.pool===row.pool && sameCourse(x,c)
+        && ['kcbh','kcptdm'].every(k=>!id(row[k])||!id(x[k])||equal(row[k],x[k])));
     let pending=[...included].sort(order);
     const firstRound=new Map();
     const grants=approved.map(p=>({high:{...p.high},low:{...p.low}}));
     const limit=rounds||Infinity,interval=1000/rate;
     let existing=[],lastSync=-Infinity,nextCheck=-Infinity;
     const reconcile=new Set(),closedApplications=new Set();
+    function markOther(c,other) {
+      update(c,'已选其他班','已保留同课的「'+(other.jxbmc||other.kcrwdm)+'」，跳过当前教学班');
+    }
     function defer(c,next,pass,msg,closed) {
       if(pass>=limit) {
         update(c,'未选上',msg+'，已达到设置轮数');return;
@@ -144,20 +160,27 @@ const Courses = (() => {
         let rows;
         const checkStart=clock();
         try {
-          if(clock()-lastSync>=30000) {
+          // A failed submission may already have taken effect. Recheck before trying its sibling.
+          const checkSibling=included.some(x=>reconcile.has(id(x.kcrwdm)) && !sameClass(x,c) && sameCourse(x,c));
+          if(checkSibling || clock()-lastSync>=30000) {
             update(null,'检查中','正在核对已选课表');
-            existing=await selected(call,stopped);
+            existing=await selected(call,stopped,autoSwap);
             if(stopped()) return;
             lastSync=clock();reconcile.clear();
             onSchedule([...existing]);
           }
-          const blocked=existing.filter(x=>preference.conflict(x,c));
+          if(existing.some(x=>sameClass(x,c))) {
+            update(c,'已在课表','该教学班已选，跳过申请');continue;
+          }
+          const other=existing.find(x=>related(x,c));
+          const blocked=existing.filter(x=>preference.conflict(x,c)||canSwitch(x,c));
           if(blocked.length===1) {
-            pair=autoSwap?preference.plans([c],existing,levels)[0]:
+            pair=autoSwap?preference.plans([c],existing,levels,canSwitch)[0]:
               grants.find(p=>sameClass(p.high,c)&&sameClass(p.low,blocked[0])&&rank(c)>rank(blocked[0]));
           }
-          if(existing.some(x=>sameClass(x,c) || (sameCourse(x,c) && !(pair && sameClass(pair.low,x))))) {
-            update(c,'已在课表','该课程已选，跳过申请');continue;
+          if(other && (!pair || !sameClass(pair.low,other) || closedApplications.has(id(c.kcrwdm))
+            || existing.some(x=>!sameClass(x,other)&&related(x,c)))) {
+            markOther(c,other);continue;
           }
           if(blocked.length && !pair) {
             update(c,'已跳过','与已选课上课时间冲突，保留原课');continue;
@@ -195,7 +218,7 @@ const Courses = (() => {
         if(pair && !closedApplications.has(key)) {
           let swap;
           try {
-            swap=await preference.exchange({pair,target:c,levels,api:Courses,call,signal,update,onSchedule});
+            swap=await preference.exchange({pair,target:c,levels,api:Courses,call,signal,update,onSchedule,canSwitch});
           } catch(e) {
             if(stopped() && !e.afterWrite) return;
             retryRead(e,c,next,pass,checkStart);continue;
@@ -217,10 +240,12 @@ const Courses = (() => {
             retryRead(e,c,next,pass,checkStart);continue;
           }
           if(stopped()) return;
-          const present=after.find(x=>sameCourse(x,c));
+          const present=after.find(x=>related(x,c));
           if(present) {
             existing.push(present);onSchedule([...existing]);
-            update(c,'已在课表','已经核实该课在课表内，不再申请');continue;
+            if(sameClass(present,c)) update(c,'已在课表','已经核实该班在课表内，不再申请');
+            else markOther(c,present);
+            continue;
           }
           reconcile.delete(key);
         }
@@ -294,6 +319,6 @@ const Courses = (() => {
       pending.sort(order);
     }
   }
-  return {pools,id,sameClass,sameCourse,seats,codeOf,rowsOf,pages,selected,detail,validate,run};
+  return {pools,id,sameClass,sameCourse,matchesCourse,seats,codeOf,rowsOf,pages,selected,detail,validate,run};
 })();
 if(typeof module!=='undefined') module.exports=Courses;

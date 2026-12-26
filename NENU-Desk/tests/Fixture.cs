@@ -50,7 +50,8 @@ partial class Desk {
             }
             else if(path.EndsWith("/02/yxkc") && drops==0)
                 data=@"{""rows"":[{""kcmc"":""原课"",""kcrwdm"":""R"",""jxbdm"":""J"",""xqjc"":""周三7-8节""}]}";
-            else if(path.EndsWith("/hzkc") || path.EndsWith("/kxkc") || (adds>0 && path.EndsWith("/08/yxkc"))) data="{\"rows\":["+course+"]}";
+            else if(path.EndsWith("/kxkc")) data="{\"rows\":["+course+","+course.Replace("\"Q\"","\"S\"")+"]}";
+            else if(path.EndsWith("/hzkc") || (adds>0 && path.EndsWith("/08/yxkc"))) data="{\"rows\":["+course+"]}";
             else if(path.EndsWith("/02/cancel")) {
                 using(var reader=new StreamReader(a.Request.Content)) {
                     string form=reader.ReadToEnd();
@@ -130,7 +131,7 @@ partial class Desk {
             await Check("Accept terms","window.noLogin && !signIn.open","$('readTerms').click();$('acceptTerms').click()");
             if(resume) {
                 await Check("Read local preferences on restart","signIn.open && !busy && $('remember').checked && $('account').value==='demo-student' && !$('password').value && $('password').placeholder.includes('已保存')","$('sso').click()");
-                await Check("Read pool and priority on restart","!demo && !busy && items.length===1 && items[0].kcrwdm==='Q' && levelOf(items[0])===3 && !prepared && !controller","$('connect').click()");
+                await Check("Read pool and priority on restart","!demo && !busy && items.length===2 && items[0].kcrwdm==='Q' && levelOf(items[0])===3 && items[1].kcrwdm==='S' && levelOf(items[1])===1 && !prepared && !controller","$('connect').click()");
                 await Check("Logout restored account","$('modal').open","$('yes').click()");
                 await Check("Other account","signIn.open && !busy","$('remember').click();$('account').value='demo-student';$('sso').click()");
                 await Check("Other account has own pool","!demo && !busy && !items.length && !priorities.size && $('toast').textContent.includes('教务学号')","$('connect').click()");
@@ -157,12 +158,12 @@ partial class Desk {
             await Check("Detail","!!document.querySelector('.expand') && !busy","document.querySelector('.expand').click()");
             var probe="window.rejected=false; remote('cancel','02',{kcrwdm:'R',kcmc:'原课',jxbdm:'J',target:'Q'}).catch(()=>window.rejected=true)";
             await Check("Reject unauthorized drop","!!document.querySelector('[data-add]') && !busy",probe);
-            await Check("Prepare only","window.rejected","document.querySelector('[data-add]').click();setPriority(items[0],3);$('prepareSwap').click()");
+            await Check("Prepare only","window.rejected","document.querySelector('[data-add]').click();document.querySelectorAll('[data-add]')[1].click();setPriority(items[0],3);setPriority(items[1],1);$('prepareSwap').click()");
             await Check("Approve once","$('modal').open && !$('modal').querySelector('input') && $('message').textContent.includes('无法恢复')","$('yes').click()");
             await Check("No writes before start","!!prepared && !busy","void 0");
             if(adds!=0 || drops!=0) throw new Exception("Premature write");
             await ui.ExecuteScriptAsync("$('start').click()");
-            await Check("Remain active when all done","controller?.idle && states.get('Q')==='已选上'","$('start').click()");
+            await Check("Remain active when all done","controller?.idle && states.get('Q')==='已选上' && $('logs').textContent.includes('退课响应至新申请用时')","$('start').click()");
             await Check("Verify","!busy && states.get('Q')==='已选上'",probe);
             await Check("Reject reused permission","window.rejected","$('connect').click()");
             await Check("Exit","$('modal').open","$('yes').click()");

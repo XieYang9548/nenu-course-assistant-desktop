@@ -184,3 +184,119 @@ test('退课前的临时查询失败可重试，退课后读超时绝不自动�
     }}),/退选异常/);
   assert.equal(drops,1);assert.equal(reads,6);
 });
+const sports=[
+  {jxbmc:'羽毛球',xqjc:'周二7-8节'},
+  {jxbmc:'网球',xqjc:'周四7-8节'},
+  {jxbmc:'排球',xqjc:'周一5-6节'}
+].map((x,i)=>({...x,pool:'08',kcmc:'体育4',kcptdm:'PE',kcbh:'PE004',kcrwdm:String(i+1),pkrs:30,jxbrs:20}));
+async function chooseSport(opts={}) {
+  const calls=[],states=new Map(),inbox=[];
+  let round=0,rows=opts.selected||[];
+  await C.run({items:opts.items||sports,rounds:3,signal:new AbortController().signal,
+    priorities:opts.levels||new Map([['1',1],['2',3]]),pause:async()=>{},onRound:n=>round=n,
+    autoSwap:!!opts.autoSwap,takeNew:()=>inbox.splice(0),
+    update:(c,label)=>{if(c)states.set(c.kcrwdm,label);},
+    call:async(op,pool,data)=>{
+      if(op==='yxkc')return {rows:rows.filter(x=>x.pool===pool)};
+      if(op==='kxkc'){
+        if(opts.live && round===1 && !inbox.length) inbox.push({course:sports[1],level:3});
+        return {rows:sports.map(x=>({...x,jxbrs:opts.full?.(x.kcrwdm,round)?30:20}))};
+      }
+      calls.push(op+' '+data.kcrwdm);
+      if(op==='cancel')rows=rows.filter(x=>x.kcrwdm!==data.kcrwdm);
+      else {
+        if(opts.reject && data.kcrwdm==='2' && round===1)return {code:-1,message:'选课失败'};
+        const chosen=sports.find(x=>x.kcrwdm===data.kcrwdm);
+        rows.push(opts.sparse?{pool,kcrwdm:chosen.kcrwdm}:chosen);
+      }
+      return {code:0};
+    }});
+  return {calls,states};
+}
+test('同课三班优先级独立，回查仅有教学任务码也只选一次',async()=>{
+  const f=await chooseSport({sparse:true});
+  assert.deepEqual(f.calls,['add 2']);
+  assert.equal(f.states.get('2'),'已选上');
+  for(const key of ['1','3'])assert.equal(f.states.get(key),'已选其他班');
+  assert.deepEqual((await chooseSport({levels:new Map()})).calls,['add 1']);
+});
+test('首选满员或明确失败时尝试备选，未授权自动换课则保留备选',async()=>{
+  const full=(id,n)=>id==='2'&&n===1;
+  assert.deepEqual((await chooseSport({full})).calls,['add 3']);
+  assert.deepEqual((await chooseSport({reject:true})).calls,['add 2','add 3']);
+});
+test('授权后只换池内同课候选班，首选有位前不退，跨时段不动池外已选班',async()=>{
+  const opts={autoSwap:true};
+  assert.deepEqual((await chooseSport({...opts,full:(id,n)=>id==='2'&&n===1})).calls,['add 3','cancel 3','add 2']);
+  assert.deepEqual((await chooseSport({...opts,full:id=>id==='2'})).calls,['add 3']);
+  assert.deepEqual((await chooseSport({...opts,items:[sports[1]],selected:[sports[0]]})).calls,[]);
+  assert.deepEqual((await chooseSport({...opts,selected:[sports[0]],levels:new Map()})).calls,[]);
+});
+test('同一授权下同课高优先级可替换低优先级，同级及低优先级不能反向替换',async()=>{
+  for(const selected of sports) {
+    const f=await chooseSport({autoSwap:true,selected:[selected]});
+    assert.deepEqual(f.calls,selected===sports[1]?[]:['cancel '+selected.kcrwdm,'add 2']);
+  }
+  const sameRank=await chooseSport({autoSwap:true,selected:[sports[2]],levels:new Map()});
+  assert.deepEqual(sameRank.calls,[]);
+  const highHeld=await chooseSport({autoSwap:true,selected:[sports[1]],items:[sports[1],sports[2]]});
+  assert.deepEqual(highHeld.calls,[]);
+});
+test('运行中加入同课高优先级班，从下一轮优先检查',async()=>{
+  const f=await chooseSport({items:[sports[0]],live:true,full:(_,n)=>n===1});
+  assert.deepEqual(f.calls,['add 2']);
+});
+test('同级满员班后来放位，已选班不变，不发出任何退选请求',async()=>{
+  for(const level of [1,2,3]) {
+    const f=await chooseSport({items:[sports[0],sports[1]],autoSwap:true,
+      levels:new Map([['1',level],['2',level]]),full:(id,n)=>id==='1'&&n===1});
+    assert.deepEqual(f.calls,['add 2']);
+    assert.equal(f.states.get('1'),'已选其他班');
+  }
+});
+test('退选前最后一次核对时优先级变为同级，不提交退课',async()=>{
+  const current=new Map(levels),writes=[];
+  const result=await P.exchange({pair:{low:old,high:target},target,levels:current,api:C,
+    signal:new AbortController().signal,update(){},onSchedule(){},call:async(op,pool)=>{
+      if(op==='yxkc')return {rows:pool===old.pool?[old]:[]};
+      if(op==='kxkc'){current.set('001',3);return {rows:[target]};}
+      writes.push(op);
+    }});
+  assert.ok(result.skip);assert.deepEqual(writes,[]);
+});
+test('换课只读核对最多两个池并发，退课成功后只回查原池，刷新界面前立即申请',async()=>{
+  let active=0,peak=0,rows=[old];
+  const events=[];
+  await C.run({items:[target],priorities:levels,autoSwap:true,rate:0.1,rounds:1,
+    signal:new AbortController().signal,pause:async()=>events.push('pause'),
+    onSchedule:()=>events.push('render'),update:(_,label)=>events.push(label),
+    call:async(op,pool)=>{
+      events.push(op+' '+pool);
+      if(op==='yxkc'){
+        peak=Math.max(peak,++active);
+        await new Promise(resolve=>setImmediate(resolve));
+        active--;return {rows:rows.filter(x=>x.pool===pool)};
+      }
+      assert.equal(active,0);
+      if(op==='kxkc')return {rows:[target]};
+      rows=op==='cancel'?[]:[target];
+      return {code:0};
+    }});
+  assert.equal(peak,2);
+  const at=events.indexOf('cancel 02');
+  assert.deepEqual(events.slice(at,at+3),['cancel 02','yxkc 02','add 08']);
+  assert.ok(!events.includes('pause'));
+  assert.equal(events.at(-1),'已选上');
+});
+test('并发核对时有一个池失败，等待另一池返回并禁止退课',async()=>{
+  let finished=false;
+  const ops=[];
+  await assert.rejects(C.run({items:[target],priorities:levels,autoSwap:true,rounds:1,
+    signal:new AbortController().signal,update(){},call:async(op,pool)=>{
+      ops.push(op+' '+pool);
+      if(pool==='02') throw Error('课表读取失败');
+      await new Promise(resolve=>setImmediate(resolve));
+      finished=true;return {rows:[]};
+    }}),/课表读取失败/);
+  assert.equal(finished,true);assert.deepEqual(ops,['yxkc 02','yxkc 06']);
+});

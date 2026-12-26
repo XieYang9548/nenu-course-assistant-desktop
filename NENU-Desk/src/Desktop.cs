@@ -54,6 +54,7 @@ partial class Desk : Form {
     WebView2 school;
     Form login;
     bool busy, browsing, writing, exchanging;
+    int scheduleReads;
     readonly HashSet<string> swapPermits=new HashSet<string>();
     string Permit(Request r) {
         string target;
@@ -144,12 +145,15 @@ partial class Desk : Form {
             catch(Exception ex) {Reply(r.id,null,ex.Message);}
             return;
         }
-        // Only catalogue reads can share the authenticated browser with a running task.
+        // Two read-only schedule requests may overlap. Writes wait for all reviews to finish.
         bool catalogue=r.browse && (r.op=="hzkc" || r.op=="kxkc");
-        if(catalogue ? (browsing || !verified) : (busy || (browsing && (r.op=="logout" || r.op=="login")))) {
-            Reply(r.id,null,"上一项操作尚未完成");return;
-        }
+        bool schedule=r.op=="yxkc" && verified;
+        bool blocked=catalogue ? (browsing || !verified) :
+            schedule ? (busy || scheduleReads>=2) :
+            (busy || scheduleReads!=0 || (browsing && (r.op=="logout" || r.op=="login")));
+        if(blocked) {Reply(r.id,null,"上一项操作尚未完成");return;}
         if(catalogue) browsing=true;
+        else if(schedule) scheduleReads++;
         else busy=true;
         try {
             if (r.op=="exit") { BeginInvoke((Action)Close);return; }
@@ -184,7 +188,7 @@ partial class Desk : Form {
                 if(r.op=="allowSwap") {swapPermits.Add(Permit(r));Reply(r.id,true,null);return;}
                 if(r.op=="cancel" && !swapPermits.Remove(Permit(r))) throw new Exception("此换课组合未授权或已使用");
                 if(r.op=="cancel") exchanging=true;
-                if(!catalogue) writing = r.op=="add" || r.op=="cancel";
+                if(!catalogue && !schedule) writing = r.op=="add" || r.op=="cancel";
                 var result = await Query(r);
                 if (ExpiredResponse(result)) throw new SessionExpired();
                 Reply(r.id,result,null);
@@ -201,8 +205,9 @@ partial class Desk : Form {
         }
         finally {
             if(catalogue) browsing=false;
+            else if(schedule) scheduleReads--;
             else {writing=false;busy=false;}
-            if(!busy && !browsing && !verified && school!=null) Disconnect();
+            if(!busy && !browsing && scheduleReads==0 && !verified && school!=null) Disconnect();
         }
     }
     void Reply(int id,object value,string error,bool expired=false) {

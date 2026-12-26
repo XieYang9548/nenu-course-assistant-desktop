@@ -27,8 +27,9 @@ test('同名旧课保持不变，冲突只提交一次，不强制确认',async(
 test('已选任务码数字和字符串一致，直接跳过',async()=>{
   const f=setup({initial:[{kcrwdm:100}]});await f.run();assert.equal(f.adds(),0);assert.equal(f.events.at(-1).state,'已在课表');
 });
-test('同一课程多个班不能同时提交',async()=>{
-  await assert.rejects(setup({items:[target,{...target,kcrwdm:'102'}]}).run(),/只能/);
+test('同课可以添加不同教学班，相同教学任务仍然去重',()=>{
+  assert.doesNotThrow(()=>C.validate([target,{...target,kcrwdm:'102'}]));
+  assert.throws(()=>C.validate([target,{...target,kcrwdm:100,jxbmc:'别名'}]),/已在预选池/);
 });
 test('成功后必须按标识查到课表',async()=>{
   const f=setup();await f.run();assert.equal(f.adds(),1);assert.equal(f.events.at(-1).state,'已选上');assert.equal(f.calls.at(-1).op,'yxkc');

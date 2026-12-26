@@ -42,10 +42,13 @@ setInterval(()=>{
 },1000);
 document.addEventListener('visibilitychange',backgroundSync);
 function stateText(c) {return c.preselected?'预选':'已选';}
+function courseLabel(c) {
+  return planned.some(x=>isAlternative(x,c))?c.kcmc+' · '+(c.jxbmc||c.kcrwdm):c.kcmc;
+}
 function rankText(c) {return Priority.names[levelOf(c)]+'优先';}
 function cardType(c){return c.preselected?'waiting':'enrolled';}
 function courseRow(c,i,note='') {
-  return '<button class="entry scheduled" data-course="'+i+'"><span class="tag '+cardType(c)+'">'+stateText(c)+'</span><div><strong>'+esc(c.kcmc)+'</strong>'+
+  return '<button class="entry scheduled" data-course="'+i+'"><span class="tag '+cardType(c)+'">'+stateText(c)+'</span><div><strong>'+esc(courseLabel(c))+'</strong>'+
     '<div class="sub">'+esc([c.jxbmc,c.teaxms,timeOf(c),roomOf(c)].filter(Boolean).join(' · '))+'</div>'+
     (note?'<div class="note">'+esc(note)+'</div>':'')+'</div><span>'+rankText(c)+'</span><span class="seats">'+esc(c.xf??'—')+' 学分</span></button>';
 }
@@ -57,9 +60,9 @@ function blockHTML(block) {
     const c=planned[i];
     return '<span class="lessonPart '+cardType(c)+'">'+
       '<span class="courseMeta">'+stateText(c)+' · '+Priority.names[levelOf(c)]+(indices.length>1?' · '+periodText(entries.find(e=>e.index===i)):'')+'</span>'+
-      '<strong>'+esc(c.kcmc)+'</strong>'+(height>1 && indices.length===1?'<span class="teacher">'+esc([c.teaxms,roomOf(c)].filter(Boolean).join(' · ')||periodText(block))+'</span>':'')+'</span>';
+      '<strong>'+esc(courseLabel(c))+'</strong>'+(height>1 && indices.length===1?'<span class="teacher">'+esc([c.teaxms,roomOf(c)].filter(Boolean).join(' · ')||periodText(block))+'</span>':'')+'</span>';
   }).join('');
-  const label=indices.map(i=>stateText(planned[i])+' '+planned[i].kcmc+' '+rankText(planned[i])).join(' / ');
+  const label=indices.map(i=>stateText(planned[i])+' '+courseLabel(planned[i])+' '+rankText(planned[i])).join(' / ');
   return '<button class="lesson'+(entries.length>1?' combined':'')+(conflict?' clash':'')+'" style="grid-row:'+(block.start+1)+' / span '+height+
     ';grid-column:'+(block.day+1)+'" data-course="'+indices.join(',')+'" title="'+esc(label)+'">'+cards+'</button>';
 }
@@ -72,7 +75,7 @@ function renderSchedule() {
   planned=selected.map(c=>({...c,preselected:false}));
   if($('showPool').checked) planned.push(...unselected.map(c=>({...c,preselected:true})));
   const conflicts=unselected.filter(c=>[...selected,...unselected].some(x=>Priority.conflict(c,x)));
-  $('conflictCount').textContent=(syncTime?unselected.length+' 门预选'+(conflicts.length?' · '+conflicts.length+' 门有冲突':''):'');
+  $('conflictCount').textContent=(syncTime?unselected.length+' 个预选班'+(conflicts.length?' · '+conflicts.length+' 个班有冲突':''):'');
   $('conflictCount').classList.toggle('warn',!!conflicts.length);
   const credits=selected.map(c=>c.xf==null||c.xf===''?NaN:Number(c.xf));
   $('credits').textContent=syncTime?'已选 '+selected.length+' 门'+(credits.every(Number.isFinite)?' · '+Number(credits.reduce((a,b)=>a+b,0).toFixed(2))+' 学分':''):'';
@@ -107,11 +110,12 @@ $('schedule').onclick=e=>{
   if(!button) return;
   const indices=button.dataset.course.split(',').map(Number);
   const records=indices.map(i=>planned[i]);
-  const related=planned.filter((c,i)=>!indices.includes(i)&&records.some(r=>Priority.conflict(r,c)));
+  const related=planned.filter((c,i)=>!indices.includes(i)&&records.some(r=>Priority.conflict(r,c)||isAlternative(r,c)));
   const courses=[...records,...related];
   const clash=courses.some((a,i)=>courses.slice(i+1).some(b=>Priority.conflict(a,b)));
-  $('courseBody').innerHTML=(clash?'<div class="clashHelp">上课时间重叠。为目标预选课设置更高优先级，再点击「同意自动换课」。</div>':'')+
-    courses.map((c,i)=>'<div class="detailHead"><span class="tag '+cardType(c)+'">'+stateText(c)+'</span><h2>'+esc(c.kcmc)+'</h2>'+prioritySelect(c,'data-level="'+i+'"')+'</div><dl>'+
+  const alternatives=records.some(r=>courses.some(x=>isAlternative(x,r)));
+  $('courseBody').innerHTML=(alternatives?'<div class="clashHelp">同一门课可以预选多个班。首选班满员时会尝试下一班。授权后，仅更高优先级班可替换已选班。</div>':'')+(clash?'<div class="clashHelp">上课时间重叠。为目标预选课设置更高优先级，再点击「同意自动换课」。</div>':'')+
+    courses.map((c,i)=>'<div class="detailHead"><span class="tag '+cardType(c)+'">'+stateText(c)+'</span><h2>'+esc(courseLabel(c))+'</h2>'+prioritySelect(c,'data-level="'+i+'"')+'</div><dl>'+
     [['教学班',c.jxbmc],['教师',c.teaxms],['上课时间',timeOf(c)],['周次',c.zcsm||c.zcmc||c.skzc],['上课地点',roomOf(c)],['课程编号',c.kcbh],['学分',c.xf],['任务码',c.kcrwdm]]
       .filter(([,v])=>v!==undefined&&v!==null&&v!=='').map(([k,v])=>'<dt>'+k+'</dt><dd>'+esc(v)+'</dd>').join('')+'</dl>').join('')+
     '<p class="detailNote">'+(busy?'当前正在运行，结束后可调整优先级。':'设置立即生效，随预选池保存。调优先级本身不会退课。')+'</p>';

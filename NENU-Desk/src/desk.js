@@ -22,6 +22,9 @@ document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.datase
 const esc=value=>String(value??'').replace(/[&<>"']/g,s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
 const empty=(text,symbol='book')=>'<div class="empty">'+icon(symbol)+esc(text)+'</div>';
 const nameOf=c=>[c.kcmc,c.jxbmc,c.teaxms].filter(Boolean).join(' · ');
+const classLabel=c=>[c.jxbmc||c.kcrwdm,c.teaxms].filter(Boolean).join(' · ');
+const isAlternative=(x,c)=>!Courses.sameClass(x,c)&&Courses.sameCourse(x,c);
+const hasAlternatives=c=>items.some(x=>isAlternative(x,c));
 const info=c=>[Courses.pools.get(c.pool),c.xqjc||'时间待定'].join(' · ');
 const host=window.chrome?.webview, requests=new Map();
 let seq=0;
@@ -78,7 +81,7 @@ function loadPool(result) {
 }
 const levelOf=c=>Priority.rank(c,priorities);
 function prioritySelect(c,attr) {
-  return '<select class="priority" '+attr+' aria-label="'+esc(c.kcmc)+'优先级" '+(busy?'disabled':'')+'>'+
+  return '<select class="priority" '+attr+' aria-label="'+esc(c.kcmc+' '+classLabel(c))+'优先级" '+(busy?'disabled':'')+'>'+
     [3,2,1].map(n=>'<option value="'+n+'" '+(n===levelOf(c)?'selected':'')+'>'+Priority.names[n]+'优先</option>').join('')+'</select>';
 }
 function setPriority(c,n) {
@@ -157,17 +160,22 @@ function lockSearch(value) {
 function drawQueue() {
   $('amount').textContent=items.length;
   $('clear').disabled=busy || !items.length;
+  const ordered=[...items].sort((a,b)=>levelOf(b)-levelOf(a));
   $('items').innerHTML=items.map((c,i)=>{
     const key=Courses.id(c.kcrwdm),chosen=selected.some(x=>Courses.sameClass(x,c)),tries=attempts.get(key)||0;
+    const group=ordered.filter(x=>Courses.sameCourse(x,c));
+    const ordinal=group.length>1?'<span class="classOrder">同课顺位 '+(group.indexOf(c)+1)+'/'+group.length+'</span>':'';
     let label=states.get(key);
+    if(!chosen && !controller && selected.some(x=>Courses.matchesCourse(x,c,items)) &&
+       (!label || ['已满','未选上','待重试'].includes(label))) label='已选其他班';
     if(chosen && !label) label='已在课表';
     if(!chosen && ['已在课表','已选上'].includes(label)) label='待核对';
     const kind=['已选上','已在课表'].includes(label)?'won':['已满','待重试','等待开放'].includes(label)?'pending':'';
-    return '<div class="queued"><div><strong>'+esc(c.kcmc)+'</strong><div class="sub">'+esc([c.jxbmc,c.teaxms].filter(Boolean).join(' · '))+'</div><div class="sub">'+esc(info(c))+'</div>'+
+    return '<div class="queued"><div><strong>'+esc(c.kcmc)+'</strong>'+ordinal+'<div class="sub">'+esc(classLabel(c))+'</div><div class="sub">'+esc(info(c))+'</div>'+
       '<span class="chip '+kind+'">'+esc(label||(Courses.seats(c)===0?'满员候补':'待抢'))+'</span>'+
       (tries?'<span class="tries">已提交 '+tries+' 次</span>':'')+'</div>'+
       (demo && controller && Courses.seats(c)===0?'<button class="release" data-release="'+i+'">模拟放位</button>':prioritySelect(c,'data-rank="'+i+'"'))+
-      '<button class="text" data-remove="'+i+'" aria-label="从预选池移除'+esc(c.kcmc)+'" title="仅从预选池移除" '+(busy?'disabled':'')+'>'+icon('close')+'</button></div>';
+      '<button class="text" data-remove="'+i+'" aria-label="从预选池移除'+esc(nameOf(c))+'" title="仅从预选池移除" '+(busy?'disabled':'')+'>'+icon('close')+'</button></div>';
   }).join('')||empty('展开课程，加入教学班。满员也可预选。','list');
   $('rounds').innerHTML=[0,1,3,5].map(n=>'<button data-n="'+n+'" class="'+(rounds===n?'on':'')+'" '+(busy?'disabled':'')+'>'+(n?n+' 轮':'持续')+'</button>').join('');
   $('rate').disabled=busy;rateHint();renderMetrics();
@@ -176,7 +184,7 @@ function drawQueue() {
   $('prepareSwap').textContent=prepared?(controller?'✓ 本次自动换课已开启':'✓ 已同意本次自动换课'):'同意自动换课';
   $('revokeSwap').hidden=!prepared||busy;
   $('armed').hidden=!prepared;
-  $('armed').textContent=prepared?'仅本次任务有效 · 先退后选，可能失去原课':'';
+  $('armed').textContent=prepared?'本次含同课换班 · 先退后选，可能失去原课':'';
   $('poolProgress').hidden=!currentRound;
   $('poolProgress').textContent=controller?.idle?'持续运行 · 等待新课程':'第 '+currentRound+' 轮'+(controller?'  ·  本轮 '+remaining+' 个教学班':'  ·  本次检查结束');
   $('start').classList.toggle('stop',!!controller);
@@ -196,7 +204,7 @@ function drawList() {
       (details?'<div class="details">'+(typeof details==='string'?empty(details,'clock'):details.map((r,k)=>{
         const seats=Courses.seats(r), inList=items.some(item=>Courses.sameClass(item,r));
         const fixed=inList||!Courses.id(r.kcrwdm);
-        return '<div class="entry"><div><strong>'+esc([r.jxbmc||r.kcrwdm,r.teaxms].filter(Boolean).join(' · '))+'</strong><div class="sub">'+esc(r.xqjc||'时间待定')+'</div></div><span class="seats '+(!seats?'full':'')+'">'+(seats===null?'余量未知':seats?'余 '+seats+' / '+esc(r.pkrs):'已满')+'</span>'+
+        return '<div class="entry"><div><strong>'+esc(r.kcmc && r.kcmc!==c.kcmc?r.kcmc+' · '+classLabel(r):classLabel(r))+'</strong><div class="sub">'+esc(r.xqjc||'时间待定')+'</div></div><span class="seats '+(!seats?'full':'')+'">'+(seats===null?'余量未知':seats?'余 '+seats+' / '+esc(r.pkrs):'已满')+'</span>'+
           (controller&&!fixed?'<select class="priority" aria-label="加入时的优先级"><option value="3">高优先</option><option selected value="2">中优先</option><option value="1">低优先</option></select>':'')+
           '<button class="outline" data-add="'+i+','+k+'" '+(fixed?'disabled data-fixed':'')+'>'+(inList?'已预选':fixed?'无标识':icon('plus')+(controller?'加入并抢':'预选'))+'</button></div>';
       }).join('')||empty('没有符合条件的教学班'))+'</div>':'')+'</div>';
@@ -272,7 +280,7 @@ function resetMode(session,term='',result={}) {
 async function approveSwap() {
   if(busy||prepared) return;
   const consent=await ask(demo?'同意本次模拟自动换课？':'同意本次自动换课？',
-    '高优先级新课有余量时，会先退掉与它冲突的低优先级原课，再申请新课。名额无法锁定，可能退课后新课没选上，原课也无法恢复。授权包括运行中加入的课程，仅对下一次任务有效，换课时不再询问。',
+    '高优先级班有余量时，会先退掉与它时间冲突的低优先级课，再申请新课。同一门课的两个班都在池中时，即使时间不同也会按此规则换班。同级或更低优先级不能替换已选班。名额无法锁定，可能退课后新课没选上，原课也无法恢复。授权包括运行中加入的课程，仅对下一次任务有效，换课时不再询问。',
     '我已知晓风险，同意自动换课',[],true);
   if(!consent||expired||$('signIn').open) return;
   prepared=true;status('点击启动后执行，启动前可撤销授权。');drawQueue();
@@ -321,7 +329,7 @@ async function start() {
   const mode=rounds?'最多检查 '+rounds+' 轮。':'持续运行，全部选完也会等待新课，点击停止可结束任务。';
   const summary=(demo?'仅使用模拟数据。':'将向教务系统提交真实申请。')+mode+'全池每秒最多尝试 '+rate+' 次。'+(rounds!==1?'未到选课时间、满员或普通失败时按优先级重试。':'');
   if(!autoSwap && !await ask(demo?'模拟抢课':'提交真实选课申请',summary+
-    '未开启自动换课，时间冲突时保留原课。运行中点击「加入并抢」的课程也会自动申请。',demo?'开始模拟':'确认提交',ordered)) return;
+    (items.some(hasAlternatives)?'同一门课按优先级尝试，选中一个班后保留该班。':'')+'未开启自动换课，时间冲突时保留原课。运行中点击「加入并抢」的课程也会自动申请。',demo?'开始模拟':'确认提交',ordered)) return;
   if(expired||$('signIn').open||busy) return;
   controller=new AbortController();controller.inbox=[];
   states.clear();attempts.clear();currentRound=checks=0;checkTimes=[];startedAt=performance.now();
@@ -330,6 +338,8 @@ async function start() {
   async function submit(op,pool,data) {
     if(op==='cancel') {
       if(!autoSwap||controller.signal.aborted) throw Error('本次未允许退课');
+      if((priorities.get(data.target)||2)<=(priorities.get(data.kcrwdm)||2))
+        throw Error('目标班优先级未高于已选班，未退课');
       if(!demo) await remote('allowSwap',pool,data);
       if(controller.signal.aborted) throw Error('已停止，未发出退课请求');
     }
@@ -347,7 +357,7 @@ async function start() {
         states.set(key,label);
         if(label==='提交中') attempts.set(key,(attempts.get(key)||0)+1);
       }
-      const detail=(c?c.kcmc+' · ':'')+msg;
+      const detail=(c?(hasAlternatives(c)?nameOf(c):c.kcmc)+' · ':'')+msg;
       if(!['查询中','已满','提交中','待重试','等待开放'].includes(label)||currentRound===1||currentRound%30===0||
          (c && (attempts.get(Priority.key(c))||0)===1 && label!=='查询中')) log(detail);
       status(detail);drawQueue();
@@ -402,10 +412,10 @@ $('results').onclick=e=>{
         states.set(Priority.key(course),'下一轮加入');
         persistPool();drawQueue();drawList();
         if(active==='mine') renderSchedule();
-        log(item.kcmc+' · 已加入当前任务，下一轮开始检查');
-        toast('已加入当前任务 · '+item.kcmc);
+        log(nameOf(item)+' · 已加入当前任务，下一轮开始检查');
+        toast('已加入当前任务 · '+nameOf(item));
       } else {
-        resetQueue([...items,course]);toast('已加入预选池 · '+item.kcmc);
+        resetQueue([...items,course]);toast('已加入预选池 · '+nameOf(item));
       }
     } catch(err) {toast(err.message);}
   }
